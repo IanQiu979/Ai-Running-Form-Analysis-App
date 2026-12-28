@@ -57,18 +57,6 @@ jest.mock('@/lib/supabase', () => ({
   },
 }));
 
-// The hero's real component draws through react-native-svg; a plain host node exposes the
-// signed URI it was handed so the hero tests can assert WHICH frame became the hero.
-jest.mock('@/components/duotone-frame', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { View } = require('react-native');
-  return {
-    DuotoneFrame: ({ uri, testID }: { uri: string; testID?: string }) => (
-      <View testID={testID} nativeID={uri} />
-    ),
-  };
-});
-
 const HIDDEN = { includeHiddenElements: true };
 
 // Imported after the route, session, database, and signer boundaries are registered.
@@ -206,7 +194,11 @@ it('uses the first stored frame as the hero once it signs', async () => {
   await render(<ResultScreen />);
 
   await waitFor(() => expect(screen.getByTestId('result-hero-image')).toBeTruthy());
-  expect(screen.getByTestId('result-hero-image').props.nativeID).toBe('https://project.supabase.co/storage/v1/object/sign/media/user/analysis/frame-001.jpg?token=token-001');
+  const hero = screen.getByTestId('result-hero-image');
+  expect(hero.props.source[0].uri).toBe('https://project.supabase.co/storage/v1/object/sign/media/user/analysis/frame-001.jpg?token=token-001');
+  expect(hero.props.cachePolicy).toBe('none');
+  expect(hero.props.contentFit).toBe('contain');
+  expect(hero.props.placeholder ?? []).toEqual([]);
 });
 
 it('falls through to the first frame that signed when the first one is unavailable', async () => {
@@ -219,7 +211,7 @@ it('falls through to the first frame that signed when the first one is unavailab
   await render(<ResultScreen />);
 
   await waitFor(() => expect(screen.getByTestId('result-hero-image')).toBeTruthy());
-  expect(screen.getByTestId('result-hero-image').props.nativeID).toBe('https://project.supabase.co/storage/v1/object/sign/media/user/analysis/frame-003.jpg?token=token-003');
+  expect(screen.getByTestId('result-hero-image').props.source[0].uri).toBe('https://project.supabase.co/storage/v1/object/sign/media/user/analysis/frame-003.jpg?token=token-003');
 });
 
 // `lib/private-frame-image.ts`: only a signed `media` link may become the hero.

@@ -355,7 +355,10 @@ const styles = StyleSheet.create({
     gap: Space.xl,
   },
   gateBanner: {
-    gap: Space.xs,
+    gap: Space.sm,
+    borderWidth: 0,
+    borderLeftWidth: Layout.scoreBar,
+    borderLeftColor: Ink.ink,
   },
   /** The page's `600 16px/24px` — Body's size and leading at the semiBold weight, a role the
    *  sheet does not name, so it is composed here from `Type.body` and the family token. */
@@ -365,7 +368,7 @@ const styles = StyleSheet.create({
     color: Ink.ink,
   },
   gateBody: {
-    ...Type.note,
+    ...Type.lead,
     color: Ink.ink2,
   },
   inlineRow: {
@@ -374,7 +377,8 @@ const styles = StyleSheet.create({
     gap: Space.sm,
   },
   planStatusText: {
-    ...Type.small,
+    ...Type.bodySm,
+    flexShrink: 1,
     color: Ink.ink2,
   },
   planErrorCard: {
@@ -382,18 +386,20 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   planErrorText: {
-    ...Type.note,
+    ...Type.lead,
     color: Ink.ink2,
   },
   // The three cards' own type, spacing and CTA treatment live in
   // `components/paywall/tier-card.tsx` with the card itself — this screen owns only the ladder's
-  // spacing (the page's `gap:16px`).
+  // spacing.
   cards: {
-    gap: Space.lg,
+    gap: Space.md,
   },
   footnote: {
-    ...Type.footnote,
-    color: Ink.ink,
-    textAlign: 'center',
+    ...Type.note,
+    borderTopWidth: Layout.hairline,
+    borderTopColor: Ink.line,
+    paddingTop: Space.lg,
+    color: Ink.ink2,
   },
 });

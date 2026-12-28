@@ -32,26 +32,30 @@ export const Copy = {
   // ---------------------------------------------------------------------------------------
   entry: {
     hero: {
-      cue: 'Scroll down',
-      // The hero is one drawn figure with four measured callouts. Sighted users read the callouts
-      // off the drawing; this is the same content as one sentence for a screen reader.
-      a11yLabel:
-        'A line-drawn runner annotated with the four pillars: posture, forward lean 6 degrees; arm swing, elbow angle 90 degrees; cadence, 176 steps per minute; elasticity, ground contact 230 milliseconds.',
+      cue: 'Get started',
+      brand: 'Pace Analysis AI',
+      title: 'See your stride',
+      example: 'Illustration  /  Side view',
+      play: 'Play',
+      pause: 'Pause',
+      full: 'Full stride',
+      hint: 'Choose a pillar to explore this example. Every runner moves differently.',
+      a11yLabel: 'Illustrative side view of a runner, separate from your own analysis.',
       callout: {
-        posture: { name: 'Posture', sub: 'forward lean', unit: '°' },
-        armSwing: { name: 'Arm swing', sub: 'elbow angle', unit: '°' },
-        cadence: { name: 'Cadence', sub: 'steps per minute', unit: 'spm' },
-        elasticity: { name: 'Elasticity', sub: 'ground contact', unit: 'ms' },
+        posture: { name: 'Posture', sub: 'Follow the white line from shoulder to hip as the runner moves over each foot.' },
+        armSwing: { name: 'Arm swing', sub: 'Watch the elbow and wrist travel forward as the opposite leg swings through.' },
+        cadence: { name: 'Cadence', sub: 'Watch the ground marks alternate under each foot. Cadence is the rhythm of those steps.' },
+        elasticity: { name: 'Elasticity', sub: 'Follow the ankle as the leg bends under load and extends into push-off.' },
       },
     },
     details: {
       title: 'What your run is telling you',
-      lede: 'One photo of your stride, read against the science of running form.',
+      lede: 'Record a short side view or choose a clip from your library. Keep your head and feet in frame.',
       // The story's intro section carries this as its one paragraph; the page's "What it reads"
       // label above it came off with the 2026-09-20 story (one section holds at most three type
       // sizes: Display, H2, Body).
       reads:
-        'Four things a coach looks at first: how you stand over your feet, what your arms do, how often you land, and how much the ground gives back.',
+        'Your report explains what the frames show and where to start. A single photo can only show part of your stride.',
       // Sits above the first pillar box, in `ink2`: the boxes are buttons, and nothing else on
       // the section says so.
       hint: 'Tap a pillar for details',
@@ -61,26 +65,26 @@ export const Copy = {
         posture: {
           name: 'Posture',
           desc: 'Where your head, chest and hips sit over your feet — the line everything else is built on.',
-          metric: '6°',
-          range: 'forward lean · norm 5–10°',
+          metric: 'Head to hips',
+          range: 'Follow the trunk through the stride.',
         },
         armSwing: {
           name: 'Arm swing',
           desc: 'What your arms are doing, and whether they are working with your legs or against them.',
-          metric: '90°',
-          range: 'elbow angle · norm 85–100°',
+          metric: 'Opposite sides',
+          range: 'Watch each arm move with the opposite leg.',
         },
         cadence: {
           name: 'Cadence',
           desc: 'How often your feet land. Usually the one thing you can change this week and feel.',
-          metric: '176 spm',
-          range: 'steps per minute · norm 165–185',
+          metric: 'Step rhythm',
+          range: 'Compare successive foot contacts in a video.',
         },
         elasticity: {
           name: 'Elasticity',
           desc: 'How much you get back from the ground — whether you spring off it or sink into it.',
-          metric: '230 ms',
-          range: 'ground contact · norm 200–280 ms',
+          metric: 'Load and return',
+          range: 'Follow the leg from landing to push-off.',
         },
       },
       close: 'Close',
@@ -379,7 +383,7 @@ export const Copy = {
     // label at all is a separate open design question, not resolved by this change.
     title: 'Home',
     cta: {
-      analyze: 'Start analysis',
+      analyze: 'Analyze your running form',
       // --- issues #54/#15 additions start — lifted verbatim from docs/design/copy-deck.md
       // §Screen 2, "Ambiguities and calls made" #1. Three branch states for a used-up quota:
       // Free (no tier below it) and Pro (Elite exists above it) get a relabeled, actionable
@@ -391,7 +395,7 @@ export const Copy = {
       // "Render disabled/greyed rather than relabeled") — kept as its own key anyway, matching
       // this file's established convention of lifting every deck key even when two share one
       // literal string (see `quota.pro.remaining` / `quota.elite.remaining` below).
-      analyzeDisabled: 'Start analysis',
+      analyzeDisabled: 'Analyze your running form',
       // --- issues #54/#15 additions end ---
     },
     quota: {
@@ -465,12 +469,7 @@ export const Copy = {
       },
     },
   },
-  // Screen 6 — Analyzing (issue #80). `title` and `longWait` are the deck's; the status lines
-  // are V23-05's (2026-09-13): "Uploading your photo" / "Finding your stride" / "Done".
-  // Analysing (2026-10-06, Claude Design "Preparing & Analysing — V23", captain-approved). Same
-  // meaning as the page, rewritten to this file's rules: no contractions, no exclamation marks.
-  // The step names follow `lib/analyzing-machine.ts`'s honest pacing (uploading -> finding, then
-  // the one-shot long-wait line); nothing here claims progress the machine does not track.
+  // Screen 6. Request status and preview playback are independent.
   analyzing: {
     // The top bar's eyebrow while the analysis runs.
     title: 'Analysis',
@@ -478,59 +477,41 @@ export const Copy = {
       elapsed: 'Elapsed',
       stoppedAt: 'Stopped at',
     },
+    // Only the connection check, pending request and returned response are observable.
     phase: {
-      uploading: {
-        title: 'Uploading',
-        // A video submission never uploads the video — only the frames extracted on the device
-        // leave it (CLAUDE.md, Ruling 1) — so the video line names the frames.
-        photo: 'Uploading your photo.',
-        video: (frameCount: number) => `Uploading your ${frameCount} frames.`,
+      checking: {
+        title: 'Checking connection',
+        body: 'Your frames are ready on this device.',
       },
-      finding: {
-        title: 'Finding your stride',
-        photo: 'Reading your running form in your photo.',
-        video: (frameCount: number) => `Reading your running form across all ${frameCount} frames.`,
+      waiting: {
+        title: 'Analyzing your form',
+        video: 'Your report covers posture, arm swing, cadence and elasticity where the frames allow.',
+        still: 'A single frame can show posture and arm swing. Cadence and elasticity need movement.',
       },
       longWait: {
-        title: 'Still analyzing',
-        body: 'A full read takes a moment.',
+        title: 'Still waiting',
+        body: 'Your report will open here as soon as it arrives.',
       },
       done: {
-        title: 'Done',
-        body: 'Opening your result.',
+        title: 'Analysis complete',
+        body: 'Opening your report.',
       },
-    },
-    // The frame viewer's corner labels. The scan line is the only motion over the frame: no pose
-    // tracking runs on the device, so nothing here names joints or points.
-    viewer: {
-      photo: 'Photo',
-      frame: (index: number, total: number) =>
-        `Frame ${String(index).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
-      sending: 'Sending',
-      reading: 'Reading',
-      complete: 'Read complete',
-    },
-    // Upload / Read / Result — the track along the bottom of the page.
-    track: {
-      upload: 'Upload',
-      read: 'Read',
-      result: 'Result',
     },
     frameLabel: (index: number, total: number) => `Frame ${index} of ${total}`,
     kept: {
       photo: 'Your photo is ready to retry',
-      video: (frameCount: number) => `${frameCount} frames ready to retry`,
+      video: (frameCount: number) => `${frameCount} ${frameCount === 1 ? 'frame' : 'frames'} ready to retry`,
     },
     notCounted: 'Not counted against your quota',
     error: {
       failed: {
         eyebrow: 'Analysis failed',
-        title: 'That read did not finish',
+        title: 'No report received',
         // The "not counted" line is drawn beside this only when the server sent a failure code of
         // its own (released before it returned, docs/architecture.md step 9) — never for a lost
         // response or an unreadable 200 (`lib/loading-screens.ts`'s `stopIsUncounted`).
-        photo: 'Something went wrong on our side while reading your photo. Retry sends the same photo again.',
-        video: 'Something went wrong on our side while reading your frames. Retry sends the same frames again.',
+        photo: 'Retry with the same photo. If the analysis finished, its report will open without a second charge.',
+        video: 'Retry with the same frames. If the analysis finished, its report will open without a second charge.',
       },
       timeout: {
         eyebrow: 'Timed out',
@@ -538,8 +519,8 @@ export const Copy = {
         // NO "not counted" line on this state: a client-side timeout does not stop the server,
         // which may still finish and settle the analysis. What IS guaranteed is that Retry reuses
         // the same idempotency key, so a finished analysis is replayed rather than charged twice.
-        photo: 'The analysis did not finish in time. Retry sends the same photo again. If the first attempt finished after all, Retry opens that result with no second charge.',
-        video: 'The analysis did not finish in time. Retry sends the same frames again. If the first attempt finished after all, Retry opens that result with no second charge.',
+        photo: 'The analysis may still finish. Retry with this photo to retrieve a completed report without a second charge.',
+        video: 'The analysis may still finish. Retry with these frames to retrieve a completed report without a second charge.',
       },
       // The session ended mid-analysis. The frames are kept on this device, the runner signs in,
       // and the same analysis resumes (`lib/resumable-analysis.ts`). A 401 is answered before
@@ -566,7 +547,7 @@ export const Copy = {
       inProgress: {
         eyebrow: 'Still running',
         title: 'The first attempt is still running',
-        body: 'An earlier attempt for these frames is still being read. Retry in a moment to open its result. A second analysis is not started.',
+        body: 'Retry in a moment to open the report. This checks the same analysis.',
       },
       // 410 `analysis_deleted`: delivered, then deleted. Nothing to replay under this key.
       deleted: {
@@ -609,6 +590,12 @@ export const Copy = {
     },
   },
   result: {
+    title: 'Form report',
+    back: 'Go back',
+    focus: 'Review first',
+    breakdown: 'The four pillars',
+    photo: 'Photo',
+    video: 'Video',
     // --- issue #56 additions start ---
     // The Screen 7 keys below are lifted verbatim from docs/design/copy-deck.md, except the
     // three explicitly marked NEW — those aren't in the deck and are added here, delimited, per
@@ -616,6 +603,7 @@ export const Copy = {
     // block and say so").
     overall: {
       label: 'Overall',
+      scale: '/ 100',
     },
     pillar: {
       posture: { label: 'Posture' },
@@ -662,6 +650,10 @@ export const Copy = {
       safetyLabel: 'Safety notice',
       detail: {
         a11yLabel: '{pillar} details',
+        read: 'View details',
+        withDrills: 'View details and drills',
+        observation: 'What we saw',
+        limitation: 'Assessment limits',
         a11yHint: 'Opens full detail for this pillar.',
         close: 'Close',
       },
@@ -677,6 +669,12 @@ export const Copy = {
     // frame keeps one spoken position as the user opens and swipes through the ordered set.
     frames: {
       title: 'Frames analyzed',
+      unavailable: 'Frame unavailable',
+      unavailableAll: 'The analyzed frames are unavailable.',
+      noMedia: 'No frame available for this report.',
+      open: 'View full screen',
+      expandHint: 'Opens this frame full screen.',
+      pageHint: 'Swipe to review the other frames.',
       frameA11yLabel: 'Frame {n} of {total}',
       close: 'Close',
     },
@@ -728,6 +726,11 @@ export const Copy = {
     // both this screen's KineticText header and the tab bar label — shortened to fit one line.
     // Deviates from docs/design/copy-deck.md; that doc is updated to match in the same pass.
     title: 'History',
+    latest: 'Latest analysis',
+    latestUnavailable: 'Latest analysis unavailable. Check History to try again.',
+    frameUnavailable: 'Frame unavailable',
+    openHint: 'Opens the full analysis.',
+    media: { video: 'Video', photo: 'Photo' },
     loading: 'Loading analyses…',
     empty: {
       title: 'No analyses yet',
@@ -808,7 +811,15 @@ export const Copy = {
   // needs, including the copy.ts diff for those specific keys.
   compare: {
     title: 'Compare',
+    earlier: 'Earlier',
+    later: 'Later',
+    change: 'Change',
+    pillar: 'Pillar',
+    overall: 'Overall score',
+    earlierReport: 'Earlier report',
+    laterReport: 'Later report',
     picker: {
+      selected: '{count} of 2',
       prompt: 'Select two analyses to compare.',
       cta: 'Compare',
     },
@@ -1314,7 +1325,8 @@ export const Copy = {
         subtitle: 'Record a new clip in the app. Muted; no microphone access.',
       },
     },
-    framingTip: 'Side-on, full body, good light.',
+    example: 'Framing example',
+    framingTip: 'Film from the side in good light. Keep the camera level and the whole runner in view for up to 15 seconds.',
     permission: {
       library: {
         title: 'Photo library access required',
@@ -1432,7 +1444,12 @@ export const Copy = {
       photo: 'Getting your photo ready to analyze.',
       extracting: (current: number, total: number) => `Pulling frame ${current} of ${total} from your video.`,
       readyPhoto: 'Your photo is ready to analyze.',
-      readyVideo: (frameCount: number) => `${frameCount} frames are ready to analyze.`,
+      reviewPhoto: 'Review photo',
+      privacy: 'Only these frames are sent. Your video stays on this device.',
+      still: 'A single frame cannot show cadence or elasticity.',
+      quota: 'Analyses remaining',
+      review: 'Review frames',
+      readyVideo: (frameCount: number) => `${frameCount} ${frameCount === 1 ? 'frame is' : 'frames are'} ready to analyze.`,
     },
     rows: {
       quotaChecking: 'Checking quota',
@@ -1457,7 +1474,12 @@ export const Copy = {
       pending: (index: number, total: number) => `Frame ${index} of ${total}, not extracted yet`,
       // A step whose frame was dropped as a duplicate of the one before it (`lib/frames.ts`).
       skipped: (index: number, total: number) => `Frame ${index} of ${total}, skipped as a duplicate`,
-      timestamp: (ms: number) => `${(ms / 1000).toFixed(2)}s`,
+      timestamp: (ms: number) => `${(ms / 1000).toFixed(3)}s`,
+      position: (index: number, total: number) =>
+        `Frame ${String(index).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
+      play: 'Play frame sequence',
+      pause: 'Pause frame sequence',
+      skip: 'Skipped',
     },
     cta: {
       cancel: 'Cancel',
@@ -1520,8 +1542,8 @@ export const Copy = {
       // Worded for a runner, not a decoder.
       unsupportedFootage: {
         eyebrow: 'Clip unsuitable',
-        title: 'Clip unsuitable for full analysis',
-        body: 'Consecutive frames are too similar to show movement, which usually indicates the clip was re-recorded or exported from another app. Use a clip recorded directly from the camera at normal speed.',
+        title: 'More movement needed',
+        body: 'Too few distinct frames show movement. Try an original, normal-speed clip with the full stride in view.',
       },
       clipTooLong: { eyebrow: 'Clip too long' },
       fileTooLarge: { eyebrow: 'File too large' },

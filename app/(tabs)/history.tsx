@@ -4,7 +4,7 @@
  * Lists the caller's own `analyses` rows (a plain RLS-guarded read — `lib/history.ts`'s
  * `fetchHistoryList`, not an edge function: `docs/architecture.md` "Direct Supabase-client reads
  * ... list own `analyses`"), each with a frame deck resolved through short-TTL signed URLs
- * (`lib/history.ts`'s `signFrameStrip` — see that file's header for THE MEDIA RULE this screen
+ * (`lib/result-frames.ts`'s `signAnalysisFrames` — see that file's header for THE MEDIA RULE this screen
  * depends on: the `media` bucket is private, there are no public URLs, and a signed URL is never
  * logged). Tap a row to reopen its stored result at `/result/[id]`; tap Delete to purge it (row +
  * frames together, via `DELETE /functions/v1/analysis/:id` — `lib/history.ts`'s
@@ -34,21 +34,19 @@
  */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { HistoryRow } from '@/components/history/history-row';
+import { ArchiveRow } from '@/components/history/history-row';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SquareButton } from '@/components/ui/square-button';
 import { SquareIconButton } from '@/components/ui/square-icon-button';
-import { TopBar } from '@/components/ui/top-bar';
-import { SettingsIcon } from '@/components/ui/v23-icons';
+import { AlertIcon, ArrowRightIcon, SettingsIcon } from '@/components/ui/v23-icons';
 import { Copy } from '@/constants/copy';
 import { Ink, Layout, Space, Type } from '@/constants/v23-theme';
 import {
   deleteHistoryAnalysis,
   fetchHistoryList,
-  signFrameStrip,
   type HistoryListItem,
 } from '@/lib/history';
 import { useSession } from '@/lib/session-provider';
@@ -78,10 +76,8 @@ export default function HistoryScreen() {
 }
 
 function HistoryScreenContent({ userId }: { userId: string | undefined }) {
-  // The page's 59 / 34 are the design's minimum breathing room; a device with a larger inset
-  // gets its own (the entry flow's pattern, `components/pillar-story.tsx`).
   const insets = useSafeAreaInsets();
-  const safeTop = Math.max(insets.top, Layout.canvas.safeTop);
+  const safeTop = Math.max(insets.top, Space.lg);
   const safeBottom = Math.max(insets.bottom, Layout.canvas.safeBottom);
   const headerStyle = useMemo(() => [styles.header, { paddingTop: safeTop }], [safeTop]);
   // The navigator's floating tab bar stands on the bottom inset; content stops `Space.xl` above
@@ -97,10 +93,6 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
   );
 
   const [state, setState] = useState<ScreenState>({ status: 'loading' });
-  // Keyed by analysis id -> resolved frame-strip URLs. Separate from `state` so a thumbnail
-  // resolving in has nothing to do with the list's own load/error/ready status — a row renders
-  // with placeholder cells until, or unless, its own signing settles.
-  const [thumbnails, setThumbnails] = useState<Record<string, string[]>>({});
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const activeFlagRef = useRef<ActiveFlag>({ active: false });
@@ -132,18 +124,6 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
 
     if (!active.active) return;
     setState({ status: 'ready', items });
-
-    // Best-effort, per row, resolved AFTER the list itself renders — a slow or failed signing
-    // pass for one row must never delay or fail the whole list (lib/history.ts's header: "handle
-    // a row whose media is gone without crashing"). Every successful list refresh signs fresh
-    // short-TTL URLs; the previous URLs remain only in this mounted screen's memory as a bridge
-    // until each refreshed strip resolves (docs/architecture.md).
-    for (const item of items) {
-      signFrameStrip(item.mediaPaths).then((urls) => {
-        if (!active.active) return;
-        setThumbnails((current) => ({ ...current, [item.id]: urls }));
-      });
-    }
   }, []);
 
   // Same reasoning as app/(tabs)/index.tsx's own useFocusEffect: loads on first mount, and
@@ -204,11 +184,6 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
         ? { status: 'ready', items: current.items.filter((existing) => existing.id !== item.id) }
         : current
     );
-    setThumbnails((current) => {
-      const next = { ...current };
-      delete next[item.id];
-      return next;
-    });
   }
 
   function openResult(item: HistoryListItem) {
@@ -235,58 +210,44 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
 
   return (
     <View style={styles.screen}>
-      {/* Page: `padding:59px 24px 0; gap:16px` — the chrome row (only the Settings control, at
-          the right; M5 of v23-ux-audit-r1 gave History the same entry point Home has) and then
-          the display title on its own full-width line. */}
       <View style={headerStyle}>
-        <TopBar
-          trailing={
-            <SquareIconButton
-              accessibilityLabel={Copy.settings.title}
-              bleed="right"
-              onPress={openSettings}
-              testID="history-settings">
-              <SettingsIcon />
-            </SquareIconButton>
-          }
-        />
         <Text accessibilityRole="header" style={styles.title} testID="history-title">
           {Copy.history.title}
         </Text>
+        <SquareIconButton
+          accessibilityLabel={Copy.settings.title}
+          bleed="right"
+          onPress={openSettings}
+          testID="history-settings">
+          <SettingsIcon />
+        </SquareIconButton>
       </View>
 
-      {state.status === 'loading' && (
-        <View style={centerBlockStyle} testID="history-center">
-          {/* Not drawn on the page: the quietest faithful wait state — the same indicator
-              `SquareButton busy` uses, and a live-region caption that says what is happening. */}
-          <ActivityIndicator color={Ink.ink2} testID="history-loading" />
-          <Text style={styles.caption} accessibilityLiveRegion="polite">
-            {Copy.history.loading}
-          </Text>
-        </View>
-      )}
-
-      {state.status === 'error' && (
-        <View style={centerBlockStyle} testID="history-center">
-          <Text style={styles.caption} accessibilityLiveRegion="polite">
-            {Copy.history.error.loadFailed}
-          </Text>
-          <SquareButton variant="link" label={Copy.history.error.retry} onPress={retry} />
-        </View>
-      )}
-
-      {state.status === 'ready' && state.items.length === 0 && (
-        <View style={centerBlockStyle} testID="history-center">
-          {/* Captain's 2026-09-20 polish pass: no boxed card — the title is the screen's single
-              centred focus, with its one secondary line beneath. */}
-          <Text style={styles.emptyTitle}>{Copy.history.empty.title}</Text>
-          <Text style={styles.emptyBody}>{Copy.history.empty.body}</Text>
-          {/* `secondary` (the 1 px `line` border), as the page draws it — `accent` is the one
-              primary CTA per screen and this is not it. */}
-          <View style={styles.emptyCta}>
-            <SquareButton variant="secondary" label={Copy.history.empty.cta} onPress={goAnalyze} />
+      {(state.status !== 'ready' || state.items.length === 0) && (
+        <ScrollView contentContainerStyle={styles.viewport}>
+          <View style={centerBlockStyle} testID="history-center">
+            {state.status === 'loading' ? (
+              <>
+                <ActivityIndicator color={Ink.ink2} testID="history-loading" />
+                <Text style={styles.caption} accessibilityLiveRegion="polite">{Copy.history.loading}</Text>
+              </>
+            ) : state.status === 'error' ? (
+              <>
+                <AlertIcon />
+                <Text style={styles.caption} accessibilityLiveRegion="polite">{Copy.history.error.loadFailed}</Text>
+                <SquareButton label={Copy.history.error.retry} onPress={retry} />
+              </>
+            ) : (
+              <>
+                <Text style={styles.emptyTitle}>{Copy.history.empty.title}</Text>
+                <Text style={styles.emptyBody}>{Copy.history.empty.body}</Text>
+                <View style={styles.emptyCta}>
+                  <SquareButton label={Copy.history.empty.cta} onPress={goAnalyze} trailing={<ArrowRightIcon />} />
+                </View>
+              </>
+            )}
           </View>
-        </View>
+        </ScrollView>
       )}
 
       {state.status === 'ready' && state.items.length > 0 && (
@@ -298,12 +259,10 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
           testID="history-list"
           ListHeaderComponent={
             state.items.length >= 2 ? (
-              // The Compare entry point. The page does not draw it, but it is live functionality
-              // with its own screen (issue #60), so it stays: a secondary button above the rows,
-              // set apart by the list's own gap and nothing else — no hairline, no label.
               <SquareButton
                 variant="secondary"
                 label={Copy.history.compare.cta}
+                trailing={<ArrowRightIcon color={Ink.ink} />}
                 accessibilityHint={Copy.history.compare.a11yHint}
                 onPress={openCompare}
                 testID="history-compare"
@@ -311,9 +270,9 @@ function HistoryScreenContent({ userId }: { userId: string | undefined }) {
             ) : null
           }
           renderItem={({ item }) => (
-            <HistoryRow
+            <ArchiveRow
               item={item}
-              thumbnailUris={thumbnails[item.id] ?? []}
+              owner={userId}
               isDeleting={deletingIds.has(item.id)}
               onPress={() => openResult(item)}
               onDelete={() => confirmDelete(item)}
@@ -357,19 +316,23 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Ink.bg,
   },
-  // Page: `padding:59px 24px 0; gap:16px` — the top inset is applied at the render site.
+  viewport: { flexGrow: 1 },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: Space.sm,
     paddingHorizontal: Layout.gutter,
     gap: Space.lg,
   },
   title: {
+    flex: 1,
     ...Type.display,
     color: Ink.ink,
   },
   // Page (empty artboard): `flex:1; align-items:center; justify-content:center; gap:16px;
   // padding:24px; text-align:center`.
   centerBlock: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: Space.lg,
@@ -381,7 +344,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   emptyTitle: {
-    ...Type.h1,
+    ...Type.displaySm,
     color: Ink.ink,
     textAlign: 'center',
   },
@@ -397,11 +360,9 @@ const styles = StyleSheet.create({
   list: {
     flex: 1,
   },
-  // Page: `padding:24px 24px 0; gap:16px`. The bottom clears the floating tab bar, at the render
-  // site.
   listContent: {
-    paddingTop: Space.xl,
+    paddingTop: Space.lg,
     paddingHorizontal: Layout.gutter,
-    gap: Space.lg,
+    gap: Space.xl,
   },
 });

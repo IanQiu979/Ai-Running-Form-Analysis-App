@@ -10,15 +10,9 @@
  * timeout does not cancel the underlying call, and Retry always reuses the SAME `idempotencyKey`,
  * so it can never double-run the model or double-burn quota.
  *
- * WHAT THE PAGE SHOWS, AND WHERE EACH PART COMES FROM (`lib/loading-screens.ts`):
- *   - "Uploading" -> "Finding your stride" -> "Still analyzing" is the machine's existing caption
- *     pacing (`captionPhaseForElapsed`); "Done" is `succeeded`, held 300 ms before the result.
- *   - Upload / Read / Result is a projection of those same steps — it claims nothing new.
- *   - The elapsed clock counts the CURRENT attempt and stops the moment the wait ends ("Stopped at").
- *   - While reading, the viewer steps through the frames and a scan line travels over it. That is
- *     the only motion on the frame: no skeleton, no joint markers — nothing on the device tracks a
- *     pose, and the screen must not imply it. Under reduced motion the viewer holds one frame and
- *     the scan line is not drawn.
+ * The transport supplies no upload fraction or server-side substeps. Separate the actual
+ * connectivity check from the pending request, show elapsed time, and hand off on success.
+ * Preview playback reflects only the runner's stills, never processing progress.
  *
  * ISSUE #64 — backgrounding recovery: if the app is backgrounded (not killed) while waiting, the
  * submit promise may never resolve though the server finishes regardless. The foreground effect
@@ -36,13 +30,12 @@
  * isFallback: true (an honest partial result, issue #45) is routed through the exact same success
  * path as a full result. It is never treated as a failure.
  */
-import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useRouter, type Href } from 'expo-router';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DuotoneFrame } from '@/components/duotone-frame';
+import { FrameSequence } from '@/components/frame-sequence';
 import {
   FrameStrip,
   FrameTile,
@@ -50,14 +43,13 @@ import {
   LoadingHeader,
   NotCounted,
   Pulse,
-  ScanLine,
   StopHeadline,
   type StopIconName,
 } from '@/components/loading-parts';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SquareButton } from '@/components/ui/square-button';
 import { Copy } from '@/constants/copy';
-import { Chrome, Ink, Layout, Motion, Space, Type } from '@/constants/v23-theme';
+import { Ink, Layout, Space, Type } from '@/constants/v23-theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import {
   analyzeFormClient,
@@ -65,27 +57,19 @@ import {
   type AnalyzeFormRequest,
 } from '@/lib/analyze-form';
 import {
-  ANALYZING_LONG_WAIT_DELAY_MS,
-  ANALYZING_STEP_FLOOR_MS,
-  ANALYZING_STEP_KEYS,
   ANALYZING_TIMEOUT_MS,
   INITIAL_ANALYZING_STATE,
   analyzingReducer,
-  captionPhaseForElapsed,
-  type AnalyzingCaptionPhase,
 } from '@/lib/analyzing-machine';
 import { onAppForeground } from '@/lib/app-state';
 import { resolveAnalysisRequest } from '@/lib/analysis-resolver';
 import { checkConnectivity } from '@/lib/connectivity';
 import { cooldownEndsIn } from '@/lib/cooldown';
 import {
-  analysingPhase,
   analysingStop,
-  analysingTrack,
   formatElapsed,
   stopIsRetryable,
   stopIsUncounted,
-  type AnalysingPhase,
   type AnalysingStop,
 } from '@/lib/loading-screens';
 import { clearPendingAnalysisMarker, setPendingAnalysisMarker } from '@/lib/pending-analysis';
@@ -99,11 +83,9 @@ import { isPaceAnalysisOutcome } from '@shared/pace';
 /** The clock's tick: one per second, the smallest unit it shows (`mm:ss`). */
 const CLOCK_TICK_MS = 1000;
 
-/** The page's "Complete · timer stops · hold 300 ms → result fades in". */
-const COMPLETE_HOLD_MS = Motion.duration.fade;
-
-/** The frame the viewer holds when it is not stepping: the page's third, or the last if fewer. */
-const HELD_FRAME_INDEX = 2;
+/** A wording change after a long wait; this never gates the result. */
+const LONG_WAIT_MS = 30_000;
+type RequestPhase = 'checking' | 'waiting' | 'longWait' | 'done';
 
 export default function AnalyzingScreen() {
   const router = useRouter();
@@ -124,7 +106,7 @@ export default function AnalyzingScreen() {
   // The resume hold's generation as of this screen's start — see `lib/resumable-analysis.ts`.
   const [resumeGeneration] = useState(currentResumeGeneration);
   const [state, dispatch] = useReducer(analyzingReducer, INITIAL_ANALYZING_STATE);
-  const [captionPhase, setCaptionPhase] = useState<AnalyzingCaptionPhase>(() => captionPhaseForElapsed(0));
+  const [submittedAttempt, setSubmittedAttempt] = useState<number | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [signOutStuck, setSignOutStuck] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -142,7 +124,11 @@ export default function AnalyzingScreen() {
 
   const mediaType = request?.mediaType ?? 'photo';
   const frameCount = request?.frames.length ?? 0;
-  const phase = analysingPhase(state, captionPhase);
+  const phase: RequestPhase | null =
+    state.phase === 'succeeded' ? 'done'
+      : state.phase !== 'waiting' ? null
+        : submittedAttempt !== state.attempt ? 'checking'
+          : elapsedMs >= LONG_WAIT_MS ? 'longWait' : 'waiting';
   const stop = analysingStop(state);
 
   // Issue #140: persist a marker of this analysis (keyed by idempotency key) the moment a real
@@ -177,6 +163,7 @@ export default function AnalyzingScreen() {
         return;
       }
 
+      setSubmittedAttempt(attempt);
       analyzeFormClient
         .submit(request)
         .then((result) => {
@@ -270,26 +257,6 @@ export default function AnalyzingScreen() {
     });
   }, [state, request]);
 
-  // The caption pacing (step 0 -> step 1 -> the long wait), scheduled from the SAME pure function
-  // the reducer's timing constants come from — see lib/analyzing-machine.ts.
-  useEffect(() => {
-    if (state.phase !== 'waiting') {
-      return;
-    }
-    setCaptionPhase(captionPhaseForElapsed(0));
-
-    const transitionTimes: number[] = [];
-    for (let i = 1; i < ANALYZING_STEP_KEYS.length; i++) {
-      transitionTimes.push(i * ANALYZING_STEP_FLOOR_MS);
-    }
-    transitionTimes.push(ANALYZING_STEP_KEYS.length * ANALYZING_STEP_FLOOR_MS + ANALYZING_LONG_WAIT_DELAY_MS);
-
-    const handles = transitionTimes.map((t) => setTimeout(() => setCaptionPhase(captionPhaseForElapsed(t)), t));
-    return () => {
-      handles.forEach(clearTimeout);
-    };
-  }, [state]);
-
   // The elapsed clock ticks only while `waiting`; every other phase leaves the last value on
   // screen ("Stopped at"). A Retry restarts it from zero.
   useEffect(() => {
@@ -300,41 +267,25 @@ export default function AnalyzingScreen() {
     return () => clearInterval(handle);
   }, [state]);
 
-  // While reading, the viewer steps through the frames; otherwise it holds one. Not under
-  // reduced motion, and never for a single frame.
-  const stepping = (phase === 'finding' || phase === 'longWait') && !reduceMotion && frameCount > 1;
-  const [tick, setTick] = useState(0);
+  // The response is the only gate. Keep the marker cleanup, one-shot handoff and navigation
+  // in the same effect, guarded even if a router identity changes during the transition.
+  const handedOff = useRef(false);
   useEffect(() => {
-    if (!stepping) return;
-    const handle = setInterval(() => setTick((t) => t + 1), Motion.loading.frameCycle);
-    return () => clearInterval(handle);
-  }, [stepping]);
-  const heldIndex = Math.min(HELD_FRAME_INDEX, Math.max(frameCount - 1, 0));
-  const activeIndex = stepping ? (heldIndex + tick) % frameCount : heldIndex;
-
-  // Success (a full result OR an honest isFallback partial) hands off to the result screen after
-  // the page's 300 ms "Done" hold. The kept-for-resume frames are dropped here: this analysis has
-  // a result now.
-  useEffect(() => {
-    if (state.phase !== 'succeeded') return;
+    if (state.phase !== 'succeeded' || handedOff.current) return;
+    handedOff.current = true;
     discardResumableAnalysis();
-    const handle = setTimeout(() => {
-      // Issue #140: clear the marker INSIDE the hold, beside the staging it pairs with.
-      clearPendingAnalysisMarker();
-      // Review r7-4: hand the result screen the body the server just sent.
-      if (request) {
-        setPendingAnalysisResult({
-          analysisId: state.analysisId,
-          outcome: state.outcome,
-          mediaType: request.mediaType,
-        });
-      }
-      router.replace({
-        pathname: '/result/[id]',
-        params: { id: state.analysisId, justAnalyzed: '1' },
-      } as Href);
-    }, COMPLETE_HOLD_MS);
-    return () => clearTimeout(handle);
+    clearPendingAnalysisMarker();
+    if (request) {
+      setPendingAnalysisResult({
+        analysisId: state.analysisId,
+        outcome: state.outcome,
+        mediaType: request.mediaType,
+      });
+    }
+    router.replace({
+      pathname: '/result/[id]',
+      params: { id: state.analysisId, justAnalyzed: '1' },
+    } as Href);
   }, [state, router, request]);
 
   // Issue #136: a real 402 quota_exceeded opens the paywall rather than a retryable panel.
@@ -431,8 +382,8 @@ export default function AnalyzingScreen() {
         phase={phase}
         stop={stop}
         elapsedMs={elapsedMs}
-        activeIndex={activeIndex}
-        stepping={stepping}
+        activeIndex={0}
+        stepping={!reduceMotion && frameCount > 1}
         reduceMotion={reduceMotion}
         zeroPillarBody={zeroPillarBody}
         uncounted={stop !== null && stopIsUncounted(stop, state)}
@@ -467,16 +418,15 @@ export default function AnalyzingScreen() {
 }
 
 // -------------------------------------------------------------------------------------------
-// The view: everything this screen draws, from state and handlers alone — no effects, no I/O —
-// so every state renders the same way in the screen, in its tests, and in a screenshot.
+// The view has no network access. Playback state lives entirely in FrameSequence.
 // -------------------------------------------------------------------------------------------
 
 export type AnalysingViewProps = {
   request: AnalyzeFormRequest;
-  /** One of the four progress artboards, or `null` for a stop state. */
-  phase: AnalysingPhase | null;
+  phase: RequestPhase | null;
   stop: AnalysingStop | null;
   elapsedMs: number;
+  /** Initial frame and playback preference. They never drive request state. */
   activeIndex: number;
   stepping: boolean;
   reduceMotion: boolean;
@@ -528,7 +478,7 @@ export function AnalysingView({ phase, stop, ...rest }: AnalysingViewProps) {
 }
 
 // -------------------------------------------------------------------------------------------
-// The wait: a. uploading, b. finding your stride, c. still analyzing, d. done.
+// The request and the stills submitted with it.
 // -------------------------------------------------------------------------------------------
 
 function ProgressBody({
@@ -540,140 +490,64 @@ function ProgressBody({
   reduceMotion,
 }: {
   request: AnalyzeFormRequest;
-  phase: AnalysingPhase;
+  phase: RequestPhase;
   elapsedMs: number;
   activeIndex: number;
   stepping: boolean;
   reduceMotion: boolean;
 }) {
-  const photo = request.mediaType === 'photo';
-  const total = request.frames.length;
-  const [title, body] = phaseTitleAndBody(phase, request.mediaType, total);
-  const reading = phase === 'finding' || phase === 'longWait';
-  const tag =
-    phase === 'uploading'
-      ? Copy.analyzing.viewer.sending
-      : phase === 'done'
-        ? Copy.analyzing.viewer.complete
-        : Copy.analyzing.viewer.reading;
-  const activeFrame = request.frames[activeIndex] ?? null;
-  const activeTimestamp = request.timestamps[activeIndex];
+  const [title, body] = phaseTitleAndBody(phase, request.mediaType, request.frames.length);
 
   return (
     <View style={styles.body}>
       <LoadingHeader
-        leading={<Text style={styles.headerEyebrow}>{Copy.analyzing.title}</Text>}
+        leading={
+          <View style={styles.heading}>
+            <Pulse active={phase !== 'done'} reduceMotion={reduceMotion}>
+              <View style={styles.signal} />
+            </Pulse>
+            <Text style={styles.headerEyebrow}>{Copy.analyzing.title}</Text>
+          </View>
+        }
         trailing={<Clock label={Copy.analyzing.clock.elapsed} elapsedMs={elapsedMs} />}
       />
 
-      <View
-        style={[styles.viewer, { height: photo ? Layout.loading.viewer.photo : Layout.loading.viewer.video }]}
-        testID="analyzing-viewer">
-        {activeFrame ? (
-          <DuotoneFrame
-            deviceBase64={activeFrame}
-            contentFit="contain"
-            accessibilityLabel={Copy.analyzing.frameLabel(activeIndex + 1, total)}
-            style={StyleSheet.absoluteFill}
-            testID="analyzing-viewer-frame"
-          />
-        ) : null}
-        {/* Scrims of the page black behind the corner labels, so they read over a bright frame. */}
-        <LinearGradient
-          colors={[Chrome.scrim, 'transparent']}
-          style={[styles.viewerScrim, styles.viewerScrimTop]}
-          pointerEvents="none"
-        />
-        <LinearGradient
-          colors={['transparent', Chrome.scrim]}
-          style={[styles.viewerScrim, styles.viewerScrimBottom]}
-          pointerEvents="none"
-        />
-        {reading && !reduceMotion ? <ScanLine testID="analyzing-scan" /> : null}
-        <Text style={[styles.viewerLabel, styles.viewerTopLeft]}>
-          {photo ? Copy.analyzing.viewer.photo : Copy.analyzing.viewer.frame(activeIndex + 1, total)}
-        </Text>
-        {!photo && typeof activeTimestamp === 'number' ? (
-          <Text style={[styles.viewerLabel, styles.viewerTopRight]}>{Copy.upload.frame.timestamp(activeTimestamp)}</Text>
-        ) : null}
-        <Text style={[styles.viewerLabel, styles.viewerTag]} testID="analyzing-viewer-tag">
-          {tag}
-        </Text>
-      </View>
-
-      {!photo ? (
-        <FrameStrip style={styles.strip} testID="analyzing-strip">
-          {request.frames.map((frame, i) => (
-            <FrameTile
-              key={i}
-              testID={`analyzing-tile-${i + 1}`}
-              base64={frame}
-              accessibilityLabel={Copy.analyzing.frameLabel(i + 1, total)}
-              caption={String(i + 1).padStart(2, '0')}
-              status={stepping && i === activeIndex ? 'now' : 'todo'}
-              aspectRatio={1}
-              reduceMotion={reduceMotion}
-            />
-          ))}
-        </FrameStrip>
-      ) : null}
+      <FrameSequence
+        screen="analyzing"
+        frames={request.frames.map((base64, i) => ({ base64, timestampMs: request.timestamps[i] }))}
+        mediaKind={request.mediaType}
+        initialIndex={activeIndex}
+        autoPlay={stepping}
+        reduceMotion={reduceMotion}
+      />
 
       <View style={styles.phaseBlock}>
-        <Text style={styles.phaseTitle} accessibilityRole="header" testID="analyzing-phase-title">
+        <Text
+          style={styles.phaseTitle}
+          accessibilityRole="header"
+          accessibilityState={{ busy: phase !== 'done' }}
+          testID="analyzing-phase-title">
           {title}
         </Text>
         <Text style={styles.phaseBody} accessibilityLiveRegion="polite">
           {body}
         </Text>
       </View>
-
-      <View style={styles.spacer} />
-
-      <View style={styles.track} testID="analyzing-track">
-        {analysingTrack(phase).map((step) => (
-          <View
-            key={step.key}
-            style={styles.trackStep}
-            accessible
-            accessibilityLabel={`${Copy.analyzing.track[step.key]}, ${
-              step.status === 'done'
-                ? Copy.upload.rows.stateDone
-                : step.status === 'now'
-                  ? Copy.upload.rows.stateNow
-                  : Copy.upload.rows.stateTodo
-            }`}
-            accessibilityState={{ selected: step.status === 'now', busy: step.status === 'now' }}
-            testID={`analyzing-track-${step.key}-${step.status}`}>
-            <Pulse
-              active={step.status === 'now'}
-              reduceMotion={reduceMotion}
-              style={[
-                styles.trackBar,
-                step.status === 'done' && styles.trackBarDone,
-                step.status === 'now' && styles.trackBarNow,
-              ]}
-            />
-            <Text style={[styles.trackLabel, step.status === 'todo' && styles.trackLabelTodo]}>
-              {Copy.analyzing.track[step.key]}
-            </Text>
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
 
 function phaseTitleAndBody(
-  phase: AnalysingPhase,
+  phase: RequestPhase,
   mediaType: AnalyzeFormRequest['mediaType'],
   frameCount: number
 ): [string, string] {
   const p = Copy.analyzing.phase;
   switch (phase) {
-    case 'uploading':
-      return [p.uploading.title, mediaType === 'photo' ? p.uploading.photo : p.uploading.video(frameCount)];
-    case 'finding':
-      return [p.finding.title, mediaType === 'photo' ? p.finding.photo : p.finding.video(frameCount)];
+    case 'checking':
+      return [p.checking.title, p.checking.body];
+    case 'waiting':
+      return [p.waiting.title, mediaType === 'photo' || frameCount === 1 ? p.waiting.still : p.waiting.video];
     case 'longWait':
       return [p.longWait.title, p.longWait.body];
     case 'done':
@@ -790,22 +664,16 @@ function StopBody({
       />
 
       <View style={styles.stopFrames}>
-        <FrameStrip style={styles.dimmed} testID="analyzing-kept-strip">
-          {Array.from({ length: photo ? Math.max(total, 3) : total }, (_, i) =>
-            i < total ? (
-              <FrameTile
-                key={i}
-                base64={request.frames[i]}
-                accessibilityLabel={Copy.analyzing.frameLabel(i + 1, total)}
-                caption={photo ? undefined : String(i + 1).padStart(2, '0')}
-                status="todo"
-                aspectRatio={1}
-                reduceMotion={reduceMotion}
-              />
-            ) : (
-              <View key={i} style={styles.emptyColumn} />
-            )
-          )}
+        <FrameStrip testID="analyzing-kept-strip">
+          {request.frames.map((base64, i) => (
+            <FrameTile
+              key={i}
+              base64={base64}
+              accessibilityLabel={Copy.analyzing.frameLabel(i + 1, total)}
+              caption={!photo && request.timestamps[i] != null ? Copy.upload.frame.timestamp(request.timestamps[i]) : undefined}
+              reduceMotion={reduceMotion}
+            />
+          ))}
         </FrameStrip>
         {keepsFrames ? (
           <Text style={styles.keptLabel} testID="analyzing-kept-label">
@@ -874,64 +742,38 @@ const styles = StyleSheet.create({
     color: Ink.ink2,
   },
   clock: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: Space.sm,
   },
   clockLabel: {
-    ...Type.monoClockLabel,
+    ...Type.monoCaption,
     color: Ink.ink2,
   },
   clockValue: {
     ...Type.monoClock,
     color: Ink.ink,
   },
-  viewer: {
-    backgroundColor: Ink.bgRaised,
-    borderWidth: Layout.hairline,
-    borderColor: Ink.line,
-    overflow: 'hidden',
+  heading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space.sm,
   },
-  viewerScrim: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: Space.xxxl,
-  },
-  viewerScrimTop: {
-    top: 0,
-  },
-  viewerScrimBottom: {
-    bottom: 0,
-  },
-  viewerLabel: {
-    ...Type.monoCaption,
-    position: 'absolute',
-    color: Ink.ink,
-  },
-  viewerTopLeft: {
-    left: Space.md,
-    top: Layout.loading.stackGap,
-  },
-  viewerTopRight: {
-    right: Space.md,
-    top: Layout.loading.stackGap,
-    color: Ink.ink2,
-  },
-  viewerTag: {
-    left: Space.md,
-    bottom: Layout.loading.stackGap,
-    color: Ink.ink2,
-  },
-  strip: {
-    marginTop: Space.sm,
+  signal: {
+    width: Layout.loading.rowMark,
+    height: Layout.loading.rowMark,
+    backgroundColor: Ink.signal,
   },
   phaseBlock: {
     gap: Space.sm,
-    marginTop: Space.lg + Space.xs,
+    marginTop: Space.xl,
+    borderTopWidth: Layout.hairline,
+    borderTopColor: Ink.line,
+    paddingTop: Space.lg,
   },
   phaseTitle: {
-    ...Type.displayMd,
+    ...Type.display,
     color: Ink.ink,
   },
   phaseBody: {
@@ -942,41 +784,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     minHeight: Space.xl,
   },
-  track: {
-    flexDirection: 'row',
-    gap: Layout.loading.segmentGap,
-  },
-  trackStep: {
-    flex: 1,
-    gap: Space.sm,
-  },
-  trackBar: {
-    height: Layout.loading.track,
-    backgroundColor: Ink.line,
-  },
-  trackBarDone: {
-    backgroundColor: Ink.ink,
-  },
-  trackBarNow: {
-    backgroundColor: Ink.ink2,
-  },
-  trackLabel: {
-    ...Type.monoCaption,
-    color: Ink.ink,
-  },
-  trackLabelTodo: {
-    color: Ink.ink2,
-  },
   stopFrames: {
     gap: Space.sm,
     paddingTop: Space.xs,
     marginBottom: Space.xl,
-  },
-  dimmed: {
-    opacity: Layout.loading.keptOpacity,
-  },
-  emptyColumn: {
-    flex: 1,
   },
   keptLabel: {
     ...Type.monoCaption,

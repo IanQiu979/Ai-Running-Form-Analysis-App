@@ -91,6 +91,27 @@ describe('AnalyzedFramesStrip', () => {
     expect(screen.queryByTestId('analyzed-frame-image-0')).toBeNull();
     expect(screen.getByTestId('analyzed-frame-unavailable-0')).toBeTruthy();
     expect(screen.getAllByTestId(/^analyzed-frame-slot-/)).toHaveLength(4);
+    expect(screen.getByTestId('result-hero-image').props.source[0].uri).toBe(SLOTS[3].uri);
+  });
+
+  it('opens the full-screen viewer from the large frame and keeps the last viewed selection', async () => {
+    await render(<AnalyzedFramesStrip slots={SLOTS} reduceMotion />);
+    expect(screen.getByTestId('result-hero-image').props.transition.duration).toBe(0);
+    expect(screen.getByTestId('analyzed-frame-slot-0').props.accessibilityState.selected).toBe(true);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('result-hero-open'));
+    });
+    const list = screen.getByTestId('analyzed-frame-viewer-list');
+    expect(list.props.initialScrollIndex).toBe(0);
+    const { offset } = list.props.getItemLayout(null, 3);
+    await act(async () => {
+      fireEvent(list, 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: offset } } });
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('analyzed-frame-viewer-close'));
+    });
+    expect(screen.getByTestId('result-hero-image').props.source[0].uri).toBe(SLOTS[3].uri);
+    expect(screen.getByTestId('analyzed-frame-slot-3').props.accessibilityState.selected).toBe(true);
   });
 
   it('treats a ready slot whose URL is not a signed media link as unavailable', async () => {

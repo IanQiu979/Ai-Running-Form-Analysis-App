@@ -254,7 +254,7 @@ describe('RecordScreen — the V23-10 overlay', () => {
     return screen.getByTestId('record-button').children[0] as TestInstance;
   }
 
-  it('shows the joined tip + muted line, the auto-cap caption and an `ink` mark while idle', async () => {
+  it('shows the joined tip + muted line, the auto-cap caption and a record mark while idle', async () => {
     await render(<RecordScreen />);
     await waitFor(() => expect(screen.getByTestId('record-button')).toBeTruthy(), WAIT);
 
@@ -263,7 +263,7 @@ describe('RecordScreen — the V23-10 overlay', () => {
     expect(screen.getByRole('header', { name: Copy.capture.title })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeTruthy();
-    expect(StyleSheet.flatten(recordMark().props.style).backgroundColor).toBe(Ink.ink);
+    expect(StyleSheet.flatten(recordMark().props.style).backgroundColor).toBe(Ink.danger);
     expect(screen.getByTestId('framing-guide', { includeHiddenElements: true })).toBeTruthy();
   });
 

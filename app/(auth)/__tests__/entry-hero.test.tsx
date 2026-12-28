@@ -1,21 +1,14 @@
-/**
- * Locks for the signed-out entry flow (`welcome.tsx`): hero, the story's intro and Get started in
- * one snapping scroll (2026-09-20; reshaped 2026-10-05, when the four pillar sections left it for
- * the optional `pillars` route and the "Get started" link became the form itself). The scroll
- * must be locked and the "Scroll down" cue absent until the hero reports that its own timeline
- * has reached the hold (`StrideHero`'s `onHold`); the scroll's offset must drive each section's
- * reveal, monotonically, through `lib/entry-story.ts`; the scroll must snap to the three section
- * tops and run free past the last so the form can grow and ride above the keyboard; the main
- * scroll must carry no pillar section; Get started's link must open the pillar introductions;
- * and under reduced motion the whole flow must be usable at once. Reanimated does not advance
- * under Jest (CLAUDE.md § Testing), so a rise is asserted at its first frame, never finished.
- */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Keyboard, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { Copy } from '@/constants/copy';
 import { Motion } from '@/constants/v23-theme';
 import { PACE_PILLARS } from '@shared/pace';
+
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 393, height: 852, fontScale: 1, scale: 3 }),
+}));
 
 jest.mock('react-native-safe-area-context', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -138,27 +131,12 @@ beforeEach(() => {
 });
 
 describe('entry flow — animated', () => {
-  it('locks the scroll and withholds the cue until the hero reports the hold', async () => {
+  it('makes the entry action and scroll available immediately', async () => {
     await render(<HeroScreen />);
-
-    expect(screen.getByTestId('entry-hero', hidden)).toBeTruthy();
-    expect(cue()).toBeNull();
-    expect(scroll().props.scrollEnabled).toBe(false);
-
-    await reachHold();
-
     expect(cue()).toBeTruthy();
-    expect(screen.getByText(Copy.entry.hero.cue, hidden)).toBeTruthy();
     expect(scroll().props.scrollEnabled).toBe(true);
-  });
-
-  it('never labels the cue "Continue", and no such label is anywhere in the flow', async () => {
-    await render(<HeroScreen />);
-    await reachHold();
-
-    expect(Copy.entry.hero.cue).toBe('Scroll down');
-    expect(screen.queryByText('Continue', hidden)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Continue', ...hidden })).toBeNull();
+    await act(async () => { fireEvent.press(cue()!); });
+    expect(getStartedRevealed()).toBe(true);
   });
 
   it('is hero, intro, Get started — and carries no pillar section and no "Get started" link', async () => {

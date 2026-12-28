@@ -24,24 +24,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { WifiOffIcon } from '@/components/ui/v23-icons';
 import { Copy } from '@/constants/copy';
-import {
-  Colors,
-  FontFamily,
-  FontSize,
-  Radius,
-  Spacing,
-  Tracking,
-  type ColorScheme,
-  type ThemeColors,
-} from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Ink, Layout, Space, Type } from '@/constants/v23-theme';
 import { useIsOffline } from '@/lib/connectivity';
 import { useAnnounce } from '@/lib/use-announce';
 
 export function OfflineBanner() {
-  const scheme: ColorScheme = useColorScheme() ?? 'light';
-  const colors = Colors[scheme];
   // expo-router's root wraps the whole app in a SafeAreaProvider (ExpoRoot.js), so this resolves
   // real insets from anywhere under app/ with no provider of its own to set up here.
   const insets = useSafeAreaInsets();
@@ -55,10 +44,11 @@ export function OfflineBanner() {
     return null;
   }
 
-  const styles = createStyles(colors, insets.top);
-
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top + Space.md }]}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <WifiOffIcon color={Ink.ink} size={Space.xl} />
+      </View>
       <Text
         testID="offline-banner-text"
         style={styles.text}
@@ -70,31 +60,20 @@ export function OfflineBanner() {
   );
 }
 
-function createStyles(colors: ThemeColors, topInset: number) {
-  return StyleSheet.create({
-    container: {
-      // Normal flow, not an overlay (M4, v23-ux-audit-r1) — rendered before `<Stack>` in
-      // `app/_layout.tsx`'s column, so it pushes screen content down instead of drawing over it.
-      backgroundColor: colors.surface.raised,
-      // Rounded at the BOTTOM only, so the banner reads as a strip that has slid down from the
-      // device's own edge rather than as a slab welded across the top. Same relationship the
-      // result screen's hero has with the top of its screen.
-      borderBottomLeftRadius: Radius.card,
-      borderBottomRightRadius: Radius.card,
-      borderColor: colors.hairline,
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      borderTopWidth: 0,
-      paddingTop: topInset + Spacing.sm,
-      paddingBottom: Spacing.md,
-      paddingHorizontal: Spacing.lg,
-    },
-    text: {
-      color: colors.text.secondary,
-      fontFamily: FontFamily.body.semiBold,
-      fontSize: FontSize.xs,
-      letterSpacing: Tracking.eyebrow,
-      textAlign: 'center',
-      textTransform: 'uppercase',
-    },
-  });
-}
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Ink.bgRaised,
+    borderBottomWidth: Layout.hairline,
+    borderBottomColor: Ink.line,
+    gap: Space.md,
+    paddingHorizontal: Layout.gutter,
+    paddingBottom: Space.md,
+  },
+  text: {
+    flex: 1,
+    color: Ink.ink,
+    ...Type.bodySmMedium,
+  },
+});

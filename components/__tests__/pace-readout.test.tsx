@@ -260,7 +260,7 @@ it('does not swallow the feedback prose or the info control into the row-level a
   await render(<PaceReadout result={proTierVideoResult} />);
 
   expect(
-    screen.getByText(
+    within(screen.getByTestId('pillar-row-cadence')).getByText(
       'Foot is landing well ahead of the hips with a near-straight knee — the clearest fix available here.'
     )
   ).toBeTruthy();
@@ -413,7 +413,8 @@ describe('a certified stop-running note (safetySignalPhotoResult)', () => {
     // elasticity are the fixture's two declarations, so exactly two labels mount.
     expect(screen.queryByTestId('pillar-safety-armSwing')).toBeNull();
     expect(screen.queryByTestId('pillar-safety-cadence')).toBeNull();
-    expect(screen.getAllByText(Copy.result.pillar.safetyLabel)).toHaveLength(2);
+    expect(screen.getAllByTestId(/^pillar-safety-[a-zA-Z]+$/)).toHaveLength(2);
+    expect(within(screen.getByTestId('report-focus')).getByText(Copy.result.pillar.safetyLabel)).toBeTruthy();
   });
 
   it('stands alone on a NOT-ASSESSED pillar: the note mounts, no numeral, band or fill does', async () => {
@@ -451,5 +452,25 @@ describe('a certified stop-running note (safetySignalPhotoResult)', () => {
     });
 
     expect(screen.getByTestId('pillar-detail-safety-note-posture').props.children).toBe(SAFETY_NOTE_FIXTURE);
+  });
+});
+
+
+describe('report lead', () => {
+  it('opens the precise pillar for the featured observation and keeps all four readouts', async () => {
+    await render(<PaceReadout result={proTierVideoResult} />);
+
+    expect(screen.getAllByTestId(/^pillar-row-/)).toHaveLength(4);
+    expect(screen.getByTestId('report-focus-text').props.children).toBe(proTierVideoResult.pillars.cadence.feedback);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('report-focus'));
+    });
+    expect(screen.getByTestId('pillar-detail-analysis-cadence').props.children).toBe(CADENCE_ANALYSIS_FIXTURE);
+  });
+
+  it('has no featured recommendation when nothing was assessed', async () => {
+    await render(<PaceReadout result={allNotAssessedResult} />);
+    expect(screen.queryByTestId('report-focus')).toBeNull();
+    expect(screen.getAllByTestId(/^pillar-row-/)).toHaveLength(4);
   });
 });

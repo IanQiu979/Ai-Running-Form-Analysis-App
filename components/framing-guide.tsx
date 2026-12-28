@@ -19,7 +19,7 @@
  * `capture.overlay.tip` text, rendered separately by `app/capture/record.tsx`.
  */
 import { StyleSheet } from 'react-native';
-import Svg, { Line, Rect } from 'react-native-svg';
+import Svg, { Line, Path, Rect } from 'react-native-svg';
 
 import { Ink, Layout } from '@/constants/v23-theme';
 
@@ -56,6 +56,9 @@ export function FramingGuide() {
         height={GUIDE.box.height}
         strokeDasharray={GUIDE.dash}
       />
+      <Path d="M96 208V180H124 M268 180H296V208 M96 652V680H124 M268 680H296V652"
+        stroke={Ink.signal} strokeWidth={3} />
+      <Path d="M24 430H82 M311 430H369 M190 430H202 M196 424V436" />
       {/* The level/ground reference line — ties to the "level camera" half of the tip. */}
       <Line
         testID="framing-guide-ground"

@@ -56,14 +56,14 @@ export function V23TabBar({ active, onPressHome, onPressHistory, style, testID }
         <View style={[StyleSheet.absoluteFill, styles.floatingFill]} />
       </View>
       <TabCell label={Copy.home.title} selected={active === 'home'} onPress={onPressHome} testID={testID ? `${testID}-home` : undefined}>
-        <HomeIcon color={active === 'home' ? Ink.ink : Ink.ink2} />
+        <HomeIcon color={active === 'home' ? Ink.signal : Ink.ink2} />
       </TabCell>
       <TabCell
         label={Copy.history.title}
         selected={active === 'history'}
         onPress={onPressHistory}
         testID={testID ? `${testID}-history` : undefined}>
-        <HistoryIcon color={active === 'history' ? Ink.ink : Ink.ink2} />
+        <HistoryIcon color={active === 'history' ? Ink.signal : Ink.ink2} />
       </TabCell>
     </View>
   );
@@ -96,14 +96,14 @@ function TabCell({
       onPress={onPress}
       style={({ pressed }) => [styles.cell, pressed && styles.pressed]}>
       {children}
-      <Text style={[Type.tab, { color: selected ? Ink.ink : Ink.ink2 }]}>{label}</Text>
+      <Text style={[Type.tab, { color: selected ? Ink.signal : Ink.ink2 }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
-    height: Layout.tabBar.height,
+    minHeight: Layout.tabBar.height,
     flexDirection: 'row',
     borderWidth: Layout.hairline,
     borderColor: Ink.line,

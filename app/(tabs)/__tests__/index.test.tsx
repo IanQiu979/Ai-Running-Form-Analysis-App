@@ -132,13 +132,13 @@ const PRO_REMAINING: QuotaStatus = {
 describe('HomeScreen quota secondary line', () => {
   const fetch = quotaStatusClient.fetch as jest.Mock;
 
-  it('draws the page-mandated "Renews …" line in ink3', async () => {
+  it('draws the page-mandated "Renews …" line in ink2', async () => {
     fetch.mockResolvedValueOnce({ ok: true, data: PRO_REMAINING });
     await render(<HomeScreen />);
 
     const renews = await screen.findByTestId('home-quota-renews');
     expect(renews).toHaveTextContent(/^Renews /);
-    expect(renews).toHaveStyle({ color: Ink.ink3 });
+    expect(renews).toHaveStyle({ color: Ink.ink2 });
     expect(screen.queryByTestId('home-quota-notice')).toBeNull();
   });
 

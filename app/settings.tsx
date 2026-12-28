@@ -1,7 +1,7 @@
 /**
  * Screen 11 — Settings (issue #53; also closes #27), re-cut to V23-12 (2026-09-14): the
  * captain-approved page's "Account / Plan / Privacy" artboard and its "Delete account · confirm"
- * artboard. Back and "SETTINGS" on the top row; three labelled sections, each a card of 56 pt
+ * artboard. Back and "SETTINGS" on the top row; three labelled sections, each a group of 56 pt
  * rows ruled apart in `line` (label left in `ink`, value right in `ink2` or an uppercase action);
  * and the ruled `danger` "Delete account" control pushed to the foot of the page.
  *
@@ -61,7 +61,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SquareButton } from '@/components/ui/square-button';
-import { SquareCard } from '@/components/ui/square-card';
 import { SquareIconButton } from '@/components/ui/square-icon-button';
 import { TextField } from '@/components/ui/text-field';
 import { TopBar } from '@/components/ui/top-bar';
@@ -185,11 +184,12 @@ type RowActionProps = {
   disabled?: boolean;
   busy?: boolean;
   busyTestID?: string;
+  fullRow?: boolean;
 };
 
 /** A row's right-hand action: the page's uppercase `label` in `ink`, a 44 pt target, a plain
  *  opacity dip on press. `busy` swaps the word for a spinner at the same height. */
-function RowAction({ label, onPress, accessibilityLabel, disabled = false, busy = false, busyTestID }: RowActionProps) {
+function RowAction({ label, onPress, accessibilityLabel, disabled = false, busy = false, busyTestID, fullRow }: RowActionProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -197,14 +197,20 @@ function RowAction({ label, onPress, accessibilityLabel, disabled = false, busy 
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.rowAction, disabled && styles.disabled, pressed && !disabled && styles.pressed]}>
-      {busy ? <ActivityIndicator color={Ink.ink} testID={busyTestID} /> : <Text style={styles.rowActionLabel}>{label}</Text>}
+      style={({ pressed }) => [styles.rowAction, fullRow && styles.fullAction, disabled && styles.disabled, pressed && !disabled && styles.pressed]}>
+      {busy ? (
+        <ActivityIndicator color={Ink.ink} testID={busyTestID} />
+      ) : (
+        <>
+          <Text style={fullRow ? styles.rowLabel : styles.rowActionLabel}>{label}</Text>
+          {fullRow && <ArrowRightIcon color={Ink.ink2} />}
+        </>
+      )}
     </Pressable>
   );
 }
 
-/** The 1 px `line` rule between rows. Inside the card's 16 pt side padding, so it never meets the
- *  card's own border — exactly as the page draws it. */
+/** Rows share a gutter with their section heading. */
 function Rule() {
   return <View style={styles.rule} />;
 }
@@ -893,6 +899,7 @@ export default function SettingsScreen() {
         ]}>
         <TopBar
           align="leading"
+          titleRole="displaySm"
           title={Copy.settings.title}
           leading={
             <SquareIconButton
@@ -911,22 +918,20 @@ export default function SettingsScreen() {
           <Text style={styles.sectionHeading} accessibilityRole="header">
             {Copy.settings.section.account}
           </Text>
-          <SquareCard padding={0} style={styles.card}>
+          <View style={styles.rows}>
             <Row label={Copy.settings.account.email.label}>
               <RowValue>{email ?? Copy.settings.account.email.unknown}</RowValue>
             </Row>
             <Rule />
-            {/* The page shows the word twice: as the row's label and as its action. */}
-            <Row label={Copy.settings.signOut.cta}>
-              <RowAction
-                label={Copy.settings.signOut.cta}
-                disabled={isBusy}
-                busy={isSigningOut}
-                busyTestID="settings-sign-out-busy"
-                onPress={confirmSignOut}
-              />
-            </Row>
-          </SquareCard>
+            <RowAction
+              fullRow
+              label={Copy.settings.signOut.cta}
+              disabled={isBusy}
+              busy={isSigningOut}
+              busyTestID="settings-sign-out-busy"
+              onPress={confirmSignOut}
+            />
+          </View>
         </View>
 
         {/* --- Plan (display-only; the server is the authority) -------------------------- */}
@@ -934,7 +939,7 @@ export default function SettingsScreen() {
           <Text style={styles.sectionHeading} accessibilityRole="header">
             {Copy.settings.section.plan}
           </Text>
-          <SquareCard padding={0} style={styles.card}>
+          <View style={styles.rows}>
             {plan.status === 'loading' && (
               <Row label={<ActivityIndicator color={Ink.ink2} testID="settings-plan-loading" />}>
                 <RowValue live>{Copy.settings.plan.loading}</RowValue>
@@ -944,7 +949,7 @@ export default function SettingsScreen() {
             {plan.status === 'ready' && (
               <>
                 {/* The tier and the same quota caption Home draws, off the same reading. */}
-                <Row label={TIER_LABEL[plan.quota.tier]}>
+                <Row label={<Text style={styles.tier}>{TIER_LABEL[plan.quota.tier]}</Text>}>
                   <RowValue live>{describeQuota(plan.quota).primary}</RowValue>
                 </Row>
                 {/* Only a paid tier renews. Free is lifetime (`periodEnd` null) — the page's own
@@ -963,14 +968,13 @@ export default function SettingsScreen() {
                     looking for their plan options — Home's upgrade CTA only appears once they
                     are exhausted. Without this, a Free user who simply wants to upgrade has
                     nowhere to do it. */}
-                <Row label={Copy.settings.plan.cta}>
-                  <RowAction
-                    label={Copy.settings.plan.cta}
-                    onPress={() => {
-                      router.push('/paywall');
-                    }}
-                  />
-                </Row>
+                <RowAction
+                  fullRow
+                  label={Copy.settings.plan.cta}
+                  onPress={() => {
+                    router.push('/paywall');
+                  }}
+                />
               </>
             )}
 
@@ -988,7 +992,7 @@ export default function SettingsScreen() {
                 />
               </Row>
             )}
-          </SquareCard>
+          </View>
         </View>
 
         {/* --- Privacy (the #68 restatement + withdrawal + the policy) -------------------- */}
@@ -996,7 +1000,7 @@ export default function SettingsScreen() {
           <Text style={styles.sectionHeading} accessibilityRole="header">
             {Copy.settings.section.privacy}
           </Text>
-          <SquareCard padding={0} style={styles.card}>
+          <View style={styles.rows}>
             <Text style={styles.paragraph}>{Copy.settings.privacy.summary}</Text>
             <Rule />
 
@@ -1065,7 +1069,7 @@ export default function SettingsScreen() {
               <Text style={styles.rowLabel}>{Copy.settings.privacyPolicy.label}</Text>
               <ArrowRightIcon color={Ink.ink2} />
             </Pressable>
-          </SquareCard>
+          </View>
         </View>
 
         {/* --- Delete account: the page's ruled `danger` control, pushed to the foot ------- */}
@@ -1174,29 +1178,38 @@ const styles = StyleSheet.create({
     gap: Space.sm,
   },
   sectionHeading: {
-    ...Type.label,
+    ...Type.eyebrow,
     color: Ink.ink2,
   },
-  // The page's `padding:0 16px`: rows run edge to edge vertically and the rules sit inside the
-  // side padding.
-  card: {
-    paddingHorizontal: Layout.cardPadding,
+  rows: {
+    borderTopWidth: Layout.hairline,
+    borderTopColor: Ink.line,
+  },
+  tier: {
+    ...Type.displaySm,
+    flexShrink: 1,
+    color: Ink.signal,
   },
   row: {
     minHeight: Layout.rowHeight,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Space.lg,
+    flexWrap: 'wrap',
+    columnGap: Space.lg,
+    rowGap: Space.xs,
+    paddingVertical: Space.xs,
   },
   rowLabel: {
     ...Type.body,
+    flexShrink: 1,
     color: Ink.ink,
   },
   rowValue: {
     ...Type.body,
     color: Ink.ink2,
     textAlign: 'right',
+    marginLeft: 'auto',
     flexShrink: 1,
   },
   /** A spinner beside a value, on one line. */
@@ -1211,12 +1224,22 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     flexShrink: 1,
   },
+  fullAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: Layout.rowHeight,
+    gap: Space.lg,
+  },
   rowAction: {
     minHeight: Layout.hitTarget,
+    minWidth: Layout.hitTarget,
+    flexShrink: 1,
     justifyContent: 'center',
   },
   rowActionLabel: {
     ...Type.label,
+    textDecorationLine: 'underline',
     color: Ink.ink,
   },
   rule: {
@@ -1224,7 +1247,7 @@ const styles = StyleSheet.create({
     backgroundColor: Ink.line,
   },
   paragraph: {
-    ...Type.note,
+    ...Type.lead,
     color: Ink.ink2,
     paddingVertical: Layout.cardPadding,
   },
@@ -1245,6 +1268,8 @@ const styles = StyleSheet.create({
   },
   deleteLabel: {
     ...Type.label,
+    flexShrink: 1,
+    textAlign: 'center',
     color: Ink.danger,
   },
   disabled: {
@@ -1264,7 +1289,7 @@ const styles = StyleSheet.create({
     gap: Space.xl,
   },
   reauthTitle: {
-    ...Type.h2,
+    ...Type.displaySm,
     color: Ink.ink,
   },
   reauthBody: {

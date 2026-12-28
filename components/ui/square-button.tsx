@@ -83,13 +83,13 @@ export function SquareButton({
         <ActivityIndicator color={labelColor} />
       ) : trailing ? (
         <View style={styles.labelRow}>
-          <Text style={[Type.label, { color: labelColor }, styles.label]} numberOfLines={2}>
+          <Text style={[Type.label, { color: labelColor }, styles.label]}>
             {label}
           </Text>
           {trailing}
         </View>
       ) : (
-        <Text style={[Type.label, { color: labelColor }, styles.label]} numberOfLines={2}>
+        <Text style={[Type.label, { color: labelColor }, styles.label]}>
           {label}
         </Text>
       )}
@@ -114,6 +114,7 @@ const styles = StyleSheet.create({
     borderColor: Ink.line,
   },
   label: {
+    flexShrink: 1,
     textAlign: 'center',
   },
   labelRow: {

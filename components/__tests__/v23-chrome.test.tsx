@@ -46,7 +46,7 @@ describe('<V23TabBar>', () => {
     await render(<V23TabBar active="history" onPressHome={() => {}} onPressHistory={() => {}} testID="bar" />);
     const floating = StyleSheet.flatten(screen.getByTestId('bar').props.style);
     expect(floating.position).toBe('absolute');
-    expect(floating.height).toBe(Layout.tabBar.height);
+    expect(floating.minHeight).toBe(Layout.tabBar.height);
   });
 });
 

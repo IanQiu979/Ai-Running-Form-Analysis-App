@@ -451,7 +451,13 @@ describe('ExtractingScreen — every extracted frame reaches the analysis step',
   // like the extraction bug it isn't: the runner is told N frames and the model is shown one.
   it('stages every frame and timestamp for the signed-in user, not just the first', async () => {
     const frameSet = await renderReady(PACE_FRAME_CAP.elite);
-    expect(screen.getByText(Copy.upload.status.readyVideo(PACE_FRAME_CAP.elite))).toBeTruthy();
+    expect(screen.getByTestId('preparing-badge')).toHaveTextContent('Video · Elite · 8 frames');
+    expect(screen.getByTestId('preparing-strip').children).toHaveLength(PACE_FRAME_CAP.elite);
+    // Selecting a still changes the preview only. Every image is still submitted in source order.
+    await press(screen.getByTestId('preparing-tile-7'));
+    expect(screen.getByTestId('preparing-viewer-frame').props.accessibilityLabel).toBe('Frame 7 of 8');
+    expect(screen.getByTestId('preparing-time')).toHaveTextContent('2.400s');
+    expect(screen.getByTestId('preparing-viewer-frame-image').props.cachePolicy).toBe('none');
 
     await press(screen.getByTestId('preparing-start'));
 
@@ -508,14 +514,14 @@ describe('ExtractingScreen — every extracted frame reaches the analysis step',
     expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
   });
 
-  it('renders the ready state: every row done, the full count, Start and Cancel', async () => {
+  it('renders a review of the actual set, its quota and privacy note, Start and Cancel', async () => {
     await renderReady(5);
 
-    expect(hero()).toHaveTextContent(heroText(5, 5), { exact: true });
-    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.readyVideo(5));
-    for (const key of ['quota', 'frames', 'ready'] as const) {
-      expect(screen.getByTestId(`preparing-checklist-${key}`).props.accessibilityState).toEqual({ busy: false });
-    }
+    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.review);
+    expect(screen.getByTestId('preparing-badge')).toHaveTextContent('Video · Elite · 5 frames');
+    expect(screen.getByTestId('preparing-remaining')).toHaveTextContent(Copy.upload.rows.quotaLeft(10));
+    expect(screen.getByText(Copy.upload.status.privacy)).toBeTruthy();
+    expect(screen.getByTestId('preparing-playback').props.accessibilityLabel).toBe(Copy.upload.frame.play);
     for (let i = 1; i <= 5; i++) {
       expect(screen.getByTestId(`preparing-tile-${i}-frame`).props.accessibilityLabel).toBe(
         Copy.upload.frame.label(i, 5)
@@ -576,7 +582,7 @@ describe('ExtractingScreen — the working states', () => {
     expect(screen.getByTestId('preparing-segments').children).toHaveLength(5);
     expect(screen.getByTestId('preparing-badge')).toHaveTextContent('Video · 5 frames', { exact: true });
     expect(screen.getByTestId('preparing-checklist-frames').props.accessibilityLabel).toBe(
-      rowLabel(Copy.upload.rows.extracting, Copy.upload.rows.progress(3, 5), 'now')
+      rowLabel(Copy.upload.rows.extracting, Copy.upload.rows.progress(2, 5), 'now')
     );
 
     // Five tiles; the first two draw the frames reported through onProgress — the runner's own.
@@ -631,8 +637,10 @@ describe('ExtractingScreen — the working states', () => {
     });
 
     await waitFor(() => expect(screen.getByTestId('preparing-start')).toBeTruthy(), WAIT);
-    expect(hero()).toHaveTextContent(heroText(4, 4), { exact: true });
-    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.readyVideo(4));
+    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.review);
+    expect(screen.getByTestId('preparing-strip').children).toHaveLength(4);
+    await press(screen.getByTestId('preparing-tile-2'));
+    expect(screen.getByTestId('preparing-time')).toHaveTextContent('0.800s');
     expect(screen.getByTestId('preparing-badge')).toHaveTextContent('Video · 4 frames', { exact: true });
     expect(screen.queryByTestId('preparing-tile-5', HIDDEN)).toBeNull();
     for (let i = 1; i <= 4; i++) {
@@ -657,7 +665,7 @@ describe('ExtractingScreen — the working states', () => {
     expect(screen.getByTestId('preparing-strip').children).toHaveLength(8);
   });
 
-  it('photo: its own eyebrow, status and row, one tile in a three-column strip', async () => {
+  it('photo: its own eyebrow, status, processed count and single pending slot', async () => {
     mockRouteParams = { ...PHOTO_PARAMS };
 
     await render(<ExtractingScreen />);
@@ -666,11 +674,11 @@ describe('ExtractingScreen — the working states', () => {
     expect(screen.getByRole('header', { name: Copy.upload.eyebrow.photo })).toBeTruthy();
     expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.photo);
     expect(screen.getByTestId('preparing-checklist-frames').props.accessibilityLabel).toBe(
-      rowLabel(Copy.upload.rows.loadingPhoto, Copy.upload.rows.progress(1, 1), 'now')
+      rowLabel(Copy.upload.rows.loadingPhoto, Copy.upload.rows.progress(0, 1), 'now')
     );
     expect(screen.getByTestId('preparing-tile-1').props.accessibilityLabel).toBe(Copy.upload.frame.pending(1, 1));
     expect(screen.queryByTestId('preparing-tile-2')).toBeNull();
-    expect(screen.getByTestId('preparing-strip').children).toHaveLength(3);
+    expect(screen.getByTestId('preparing-strip').children).toHaveLength(1);
   });
 
   it('photo ready: the photo copy and no timestamp caption', async () => {
@@ -680,7 +688,11 @@ describe('ExtractingScreen — the working states', () => {
     await render(<ExtractingScreen />);
     await waitFor(() => expect(screen.getByTestId('preparing-start')).toBeTruthy(), WAIT);
 
-    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.readyPhoto);
+    expect(screen.getByTestId('preparing-status')).toHaveTextContent(Copy.upload.status.reviewPhoto);
+    expect(screen.getByTestId('preparing-viewer-frame-image').props.contentFit).toBe('contain');
+    expect(screen.queryByTestId('preparing-playback')).toBeNull();
+    expect(screen.queryByTestId('preparing-strip')).toBeNull();
+    expect(screen.getByText(Copy.upload.status.still)).toBeTruthy();
     expect(screen.queryByText(Copy.upload.frame.timestamp(0), HIDDEN)).toBeNull();
   });
 });

@@ -19,7 +19,7 @@ import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as ImagePicker from 'expo-image-picker';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SquareButton } from '@/components/ui/square-button';
@@ -225,6 +225,13 @@ export default function SourcePickerScreen() {
         </View>
 
         <View style={styles.body}>
+          {libraryFlow === 'idle' && !uploadError && libraryState !== 'denied' && (
+            <View style={styles.guide}>
+              <Image accessible={false} source={require('@/assets/stride/poster.jpg')} style={styles.poster} />
+              <Text style={styles.example}>{Copy.sourcePicker.example}</Text>
+              <Text style={styles.framingTip}>{Copy.sourcePicker.framingTip}</Text>
+            </View>
+          )}
           <SourceCard
             testID="source-card-upload"
             icon={<UploadIcon />}
@@ -279,7 +286,7 @@ export default function SourcePickerScreen() {
             }}
           />
 
-          <Text style={styles.framingTip}>{Copy.sourcePicker.framingTip}</Text>
+
 
           {/* The page draws no busy state; the quiet platform spinner stands in while a native
               permission dialog or picker sheet is in flight, labelled for the a11y tree since the
@@ -325,7 +332,7 @@ function SourceCard({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [(pressed || disabled) && styles.pressed]}>
-      <SquareCard padding={Layout.cardPaddingLg} style={styles.card}>
+      <SquareCard padding={Layout.cardPadding} style={styles.card}>
         <View style={styles.badge}>{icon}</View>
         <View style={styles.cardText}>
           <Text style={styles.cardTitle}>{title}</Text>
@@ -399,6 +406,9 @@ const styles = StyleSheet.create({
     padding: Layout.gutter,
     gap: Space.lg,
   },
+  guide: { gap: Space.sm, marginBottom: Space.sm },
+  poster: { width: '100%', height: 245, resizeMode: 'contain', backgroundColor: Ink.bgRaised },
+  example: { ...Type.monoCaption, color: Ink.signal },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -431,10 +441,8 @@ const styles = StyleSheet.create({
     opacity: PRESSED_OPACITY,
   },
   framingTip: {
-    ...Type.footnote,
+    ...Type.lead,
     color: Ink.ink,
-    textAlign: 'center',
-    marginTop: Space.sm,
   },
   loading: {
     alignItems: 'center',

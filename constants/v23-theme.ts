@@ -35,13 +35,14 @@
 import { Platform, type TextStyle } from 'react-native';
 
 // -------------------------------------------------------------------------------------------
-// Colour — the page's eight swatches, in its order. Black, white and grey only; `danger` is the
-// single chromatic value in the system and is for errors only.
+// Colour — the page's eight swatches, in its order. Graphite and white, with signal for focus and danger for errors.
 // -------------------------------------------------------------------------------------------
 
 export const Ink = {
   /** App background. The hero's black. */
   bg: '#0A0A0A',
+  /** Focus, selected footage and active instrument marks. Never a score band. */
+  signal: '#CBFA63',
   /** Cards, pillar boxes, sheets, input fills. */
   bgRaised: '#141414',
   /** 1 px hairlines and box borders. Decorative — under 3:1 on both surfaces by design. */
@@ -52,7 +53,7 @@ export const Ink = {
   ink2: '#9A9A9A',
   /** Disabled controls and placeholders ONLY — under 4.5:1, so never body copy. */
   ink3: '#5C5C5C',
-  /** The one accent: the primary CTA fill and the live metric highlight. Pure white. */
+  /** Primary contrast: the primary CTA fill and the live metric highlight. Pure white. */
   accent: '#FFFFFF',
   /** The only legal text colour on an `accent` fill. */
   onAccent: '#0A0A0A',
@@ -527,7 +528,7 @@ export const Motion = {
 
 /** Every foreground role that is allowed to carry text a user must read. Exported so the
  *  contrast test iterates exactly this set. */
-export const ReadableInk = ['ink', 'ink2', 'danger'] as const;
+export const ReadableInk = ['ink', 'ink2', 'signal', 'danger'] as const;
 
 /** The two opaque surfaces text may sit on. */
 export const Surfaces = ['bg', 'bgRaised'] as const;

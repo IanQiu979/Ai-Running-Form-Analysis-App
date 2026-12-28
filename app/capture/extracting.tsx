@@ -51,9 +51,10 @@
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FrameSequence } from '@/components/frame-sequence';
 import {
   Checklist,
   FrameStrip,
@@ -68,6 +69,7 @@ import {
   type StopIconName,
 } from '@/components/loading-parts';
 import { SquareButton } from '@/components/ui/square-button';
+import { ArrowRightIcon } from '@/components/ui/v23-icons';
 import { Copy } from '@/constants/copy';
 import { Ink, Layout, Space, Type } from '@/constants/v23-theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -99,7 +101,6 @@ import {
   quotaPanel,
   quotaRemaining,
   type MediaKind,
-  type PreparingStage,
 } from '@/lib/loading-screens';
 import { checkMediaCaps, type MediaCapViolation } from '@/lib/media-caps';
 import { readFileSizeBytes } from '@/lib/media-file-size';
@@ -114,12 +115,6 @@ const PHOTO_FRAME_COUNT = 1;
 
 /** The countdown's tick: the smallest unit it shows. */
 const COUNTDOWN_TICK_MS = 1000;
-
-/** The page draws a photo's single tile one third of the width. */
-const PHOTO_STRIP_COLUMNS = 3;
-
-/** The page's tile shape on this screen. */
-const TILE_ASPECT = 3 / 4;
 
 // Mirrors `lib/parse-capture-params.ts`'s private helper of the same name; used to pull scalar
 // values out of route params for a stable useMemo dependency list (issue #147).
@@ -139,7 +134,7 @@ export type ExtractState =
   // dropped it as a duplicate — so a tile's image and its status always come from the same step.
   | { status: 'extracting'; done: number; total: number; slots: FrameSlot[] }
   // `total` is the number of frames actually extracted, which can be fewer than requested when
-  // duplicates were dropped: the hero, segments, badge and rows then state the real count.
+  // duplicates were dropped. The contact sheet displays only this final set.
   | { status: 'ready'; frameSet: PaceFrameSet; total: number }
   | { status: 'error'; kind: Exclude<ErrorKind, 'capViolation'> }
   | { status: 'error'; kind: 'capViolation'; violation: MediaCapViolation }
@@ -344,8 +339,7 @@ export default function ExtractingScreen() {
 }
 
 // -------------------------------------------------------------------------------------------
-// The view: everything this screen draws, from state and handlers alone — no effects, no I/O —
-// so every state renders the same way in the screen, in its tests, and in a screenshot.
+// Playback state and frame selection never affect the frames the server will receive.
 // -------------------------------------------------------------------------------------------
 
 export type PreparingViewProps = {
@@ -379,14 +373,12 @@ export function PreparingView({
 }: PreparingViewProps) {
   const insets = useSafeAreaInsets();
   const isWorking = state.status === 'preparing' || state.status === 'extracting' || state.status === 'ready';
-  // The badge's count: the extraction's own total once it runs; before that (and on a stop state)
-  // the server's stated cap, when it stated one — never a number of the client's own.
+  // Only state a frame count while extracting or when ready. A quota cap on a stop
+  // state would imply we extracted something before the preflight completed.
   const frameTotal =
     state.status === 'extracting' || state.status === 'ready'
       ? state.total
-      : mediaKind === 'photo'
-        ? PHOTO_FRAME_COUNT
-        : (quota?.frameCap ?? null);
+      : null;
   const badge = preparingBadgeParts(mediaKind, frameTotal, quota?.tier ?? null)
     .map((part) =>
       part === 'photo'
@@ -401,6 +393,7 @@ export function PreparingView({
 
   // Stop states leave for Home; the working states' Cancel goes back to the source picker.
   const onHeaderBack = isWorking ? onSourcePicker : onHome;
+  const remaining = quotaRemaining(quota ?? null);
 
   return (
     <View style={styles.screen}>
@@ -422,7 +415,34 @@ export function PreparingView({
           }
         />
 
-        {isWorking ? (
+        {state.status === 'ready' ? (
+          <View style={styles.ready}>
+            <View style={styles.readyHeading}>
+              <Text style={styles.title} accessibilityRole="header" testID="preparing-status">
+                {mediaKind === 'photo' ? Copy.upload.status.reviewPhoto : Copy.upload.status.review}
+              </Text>
+              {remaining !== null ? (
+                <Text
+                  style={styles.remaining}
+                  testID="preparing-remaining"
+                  accessibilityLabel={`${Copy.upload.status.quota}, ${remaining}`}>
+                  {Copy.upload.rows.quotaLeft(remaining)}
+                </Text>
+              ) : null}
+            </View>
+            <FrameSequence
+              screen="preparing"
+              mediaKind={mediaKind}
+              frames={state.frameSet.frames}
+              reduceMotion={reduceMotion}
+            />
+            <Text style={styles.privacy}>
+              {mediaKind === 'photo' || state.frameSet.frames.length === 1
+                ? Copy.upload.status.still
+                : Copy.upload.status.privacy}
+            </Text>
+          </View>
+        ) : isWorking ? (
           <WorkingBody state={state} mediaKind={mediaKind} quota={quota} reduceMotion={reduceMotion} />
         ) : (
           <StopBody
@@ -437,15 +457,22 @@ export function PreparingView({
 
         <View style={styles.actions}>
           {state.status === 'ready' && (
-            <SquareButton label={Copy.upload.cta.start} onPress={onStart} testID="preparing-start" />
-          )}
-          {(state.status === 'preparing' || state.status === 'extracting' || state.status === 'ready') && (
             <SquareButton
-              variant="secondary"
-              label={Copy.upload.cta.cancel}
-              onPress={onSourcePicker}
-              testID="preparing-cancel"
+              label={Copy.upload.cta.start}
+              onPress={onStart}
+              trailing={<ArrowRightIcon />}
+              testID="preparing-start"
             />
+          )}
+          {isWorking && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={Copy.upload.cta.cancel}
+              onPress={onSourcePicker}
+              style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+              testID="preparing-cancel">
+              <Text style={styles.cancelLabel}>{Copy.upload.cta.cancel}</Text>
+            </Pressable>
           )}
 
           {state.status === 'exhausted' && (
@@ -523,7 +550,7 @@ export function PreparingView({
 }
 
 // -------------------------------------------------------------------------------------------
-// The working states: pre-flight, extracting, ready.
+// Before the contact sheet is ready, distinguish the current slot from the processed count.
 // -------------------------------------------------------------------------------------------
 
 function WorkingBody({
@@ -532,36 +559,22 @@ function WorkingBody({
   quota,
   reduceMotion,
 }: {
-  state: Extract<ExtractState, { status: 'preparing' | 'extracting' | 'ready' }>;
+  state: Extract<ExtractState, { status: 'preparing' | 'extracting' }>;
   mediaKind: MediaKind;
   quota: QuotaStatus | null | undefined;
   reduceMotion: boolean;
 }) {
-  const stage: PreparingStage =
-    state.status === 'preparing' ? 'checking' : state.status === 'extracting' ? 'extracting' : 'ready';
-  const total = state.status === 'preparing' ? (mediaKind === 'photo' ? PHOTO_FRAME_COUNT : null) : state.total;
-  const done = state.status === 'extracting' ? state.done : state.status === 'ready' ? (total ?? 0) : 0;
-  // Step i's outcome. Once ready, the tiles are exactly the extracted set (skips dropped).
-  const slots: FrameSlot[] =
-    state.status === 'extracting' ? state.slots : state.status === 'ready' ? state.frameSet.frames : [];
-
-  const status =
-    state.status === 'preparing'
-      ? Copy.upload.status.checking
-      : state.status === 'ready'
-        ? mediaKind === 'photo'
-          ? Copy.upload.status.readyPhoto
-          : Copy.upload.status.readyVideo(state.frameSet.frames.length)
-        : mediaKind === 'photo'
-          ? Copy.upload.status.photo
-          : Copy.upload.status.extracting(preparingHeroIndex(done, state.total), state.total);
-
-  const remaining = quota === undefined ? undefined : quotaRemaining(quota);
+  const stage = state.status === 'preparing' ? 'checking' : 'extracting';
+  const total = state.status === 'extracting' ? state.total : null;
+  const done = state.status === 'extracting' ? state.done : 0;
+  const slots = state.status === 'extracting' ? state.slots : [];
+  const remaining = quotaRemaining(quota ?? null);
+  const status = announcementFor(state, mediaKind);
   const rowValueFor = (key: 'quota' | 'frames' | 'ready'): string => {
     if (key === 'quota') return remaining == null ? Copy.upload.rows.none : Copy.upload.rows.quotaLeft(remaining);
     if (key === 'frames') {
       if (total === null || stage === 'checking') return Copy.upload.rows.none;
-      return Copy.upload.rows.progress(preparingHeroIndex(done, total), total);
+      return Copy.upload.rows.progress(done, total);
     }
     return Copy.upload.rows.none;
   };
@@ -587,12 +600,10 @@ function WorkingBody({
           : Copy.upload.rows.ready,
   }));
 
-  const columns = mediaKind === 'photo' ? PHOTO_STRIP_COLUMNS : total ?? 0;
-
   return (
     <View style={styles.body}>
       <View style={styles.heroBlock}>
-        <Text style={styles.eyebrow} accessibilityRole="header">
+        <Text style={styles.title} accessibilityRole="header">
           {mediaKind === 'photo' ? Copy.upload.eyebrow.photo : Copy.upload.eyebrow.video}
         </Text>
         {total !== null && stage !== 'checking' ? (
@@ -632,8 +643,7 @@ function WorkingBody({
           </View>
 
           <FrameStrip testID="preparing-strip">
-            {Array.from({ length: Math.max(columns, total) }, (_, i) => {
-              if (i >= total) return <View key={i} style={styles.emptyColumn} />;
+            {Array.from({ length: total }, (_, i) => {
               const slot = slots[i];
               const frame = slot && slot !== 'skipped' ? slot : null;
               const tile = preparingTileStatus(i, done, total);
@@ -649,10 +659,14 @@ function WorkingBody({
                         ? Copy.upload.frame.skipped(i + 1, total)
                         : Copy.upload.frame.pending(i + 1, total)
                   }
-                  caption={frame && mediaKind === 'video' ? Copy.upload.frame.timestamp(frame.timestampMs) : undefined}
-                  status={tile}
-                  aspectRatio={TILE_ASPECT}
-                  pulse
+                  caption={
+                    slot === 'skipped'
+                      ? Copy.upload.frame.skip
+                      : frame && mediaKind === 'video'
+                        ? Copy.upload.frame.timestamp(frame.timestampMs)
+                        : undefined
+                  }
+                  pulse={tile === 'now'}
                   reduceMotion={reduceMotion}
                 />
               );
@@ -830,6 +844,29 @@ const styles = StyleSheet.create({
   },
   badge: {
     ...Type.monoCaption,
+    flexShrink: 1,
+    color: Ink.ink2,
+  },
+  ready: {
+    gap: Space.md,
+  },
+  readyHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    columnGap: Space.sm,
+  },
+  title: {
+    ...Type.display,
+    color: Ink.ink,
+  },
+  remaining: {
+    ...Type.monoCaption,
+    color: Ink.ink2,
+  },
+  privacy: {
+    ...Type.bodySm,
     color: Ink.ink2,
   },
   body: {
@@ -839,21 +876,17 @@ const styles = StyleSheet.create({
   heroBlock: {
     gap: Layout.loading.stackGap,
   },
-  eyebrow: {
-    ...Type.eyebrow,
-    color: Ink.ink2,
-  },
   heroRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: Space.xs,
   },
   heroNum: {
-    ...Type.hero,
+    ...Type.scoreMd,
     color: Ink.ink,
   },
   heroOf: {
-    ...Type.heroOf,
+    ...Type.metric,
     color: Ink.ink2,
   },
   status: {
@@ -873,10 +906,7 @@ const styles = StyleSheet.create({
     backgroundColor: Ink.ink,
   },
   segmentNow: {
-    backgroundColor: Ink.ink2,
-  },
-  emptyColumn: {
-    flex: 1,
+    backgroundColor: Ink.signal,
   },
   stopBody: {
     gap: Space.lg + Space.xs,
@@ -890,6 +920,7 @@ const styles = StyleSheet.create({
     borderColor: Ink.line,
   },
   countdownRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
@@ -912,10 +943,21 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flexGrow: 1,
-    minHeight: Space.xl,
+    minHeight: Space.lg,
   },
   actions: {
     gap: Layout.loading.stackGap,
-    paddingTop: Space.md,
+  },
+  cancel: {
+    minHeight: Layout.hitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelLabel: {
+    ...Type.label,
+    color: Ink.ink,
+  },
+  pressed: {
+    opacity: Layout.loading.keptOpacity,
   },
 });

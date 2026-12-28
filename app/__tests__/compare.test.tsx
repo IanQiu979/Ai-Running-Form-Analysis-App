@@ -33,6 +33,21 @@ jest.mock('expo-router', () => ({
   router: { push: (...args: unknown[]) => mockPush(...args), back: () => mockBack() },
 }));
 
+let mockOwner = 'owner';
+jest.mock('@/lib/session-provider', () => ({
+  useSession: () => ({ session: { user: { id: mockOwner } } }),
+}));
+const mockSign = jest.fn(async (paths: string[], owner: string, id: string) =>
+  paths.map((path) => ({
+    path,
+    uri: `https://project.supabase.co/storage/v1/object/sign/media/${owner}/${id}/frame-01.jpg?token=sample`,
+    status: 'ready',
+  }))
+);
+jest.mock('@/lib/result-frames', () => ({
+  signAnalysisFrames: (paths: string[], owner: string, id: string) => mockSign(paths, owner, id),
+}));
+
 jest.mock('@/lib/supabase', () => ({
   supabase: { functions: { invoke: jest.fn() }, from: jest.fn(), storage: { from: jest.fn() } },
 }));
@@ -100,6 +115,7 @@ function item(id: string, createdAt: string, score: number | null): HistoryListI
 describe('compare screen states', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOwner = 'owner';
     mockFetchHistoryList.mockReset();
     mockGetQuotaStatus.mockReset();
   });
@@ -127,7 +143,10 @@ describe('compare screen states', () => {
 
   it('renders locked for any tier other than Elite, regardless of how it was reached', async () => {
     mockGetQuotaStatus.mockResolvedValue(quota('pro'));
-    mockFetchHistoryList.mockResolvedValue([]);
+    mockFetchHistoryList.mockResolvedValue([
+      item('a', '2026-09-01T00:00:00.000Z', 80),
+      item('b', '2026-09-05T00:00:00.000Z', 88),
+    ]);
 
     await act(async () => {
       render(<CompareScreen />);
@@ -138,6 +157,7 @@ describe('compare screen states', () => {
       fireEvent.press(screen.getByTestId('compare-locked-cta'));
     });
     expect(mockPush).toHaveBeenCalledWith('/paywall');
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
   it('renders the empty state for an Elite caller with fewer than two analyses', async () => {
@@ -194,6 +214,11 @@ describe('compare screen states', () => {
 
     expect(screen.getByTestId('compare-delta-panel')).toBeTruthy();
     expect(screen.getByText(Copy.compare.vs)).toBeTruthy();
+    expect(mockSign).toHaveBeenCalledWith(['a'], 'owner', 'a');
+    expect(mockSign).toHaveBeenCalledWith(['a'], 'owner', 'b');
+    await waitFor(() => expect(screen.getByTestId('compare-frame-a').props.cachePolicy).toBe('none'));
+    expect(screen.getByTestId('compare-frame-b').props.contentFit).toBe('contain');
+    expect(screen.getByTestId('compare-change-posture')).toHaveTextContent('+8');
 
     // "Back" from the comparison returns to the picker with the same two rows still checked,
     // rather than leaving the screen (this file's own header comment on `goBack`).
@@ -202,5 +227,21 @@ describe('compare screen states', () => {
     });
     expect(mockBack).not.toHaveBeenCalled();
     expect(screen.getByTestId('compare-picker-row-a').props.accessibilityState.checked).toBe(true);
+  });
+
+  it('drops the previous selection and reruns the tier gate before signing for a new owner', async () => {
+    mockGetQuotaStatus.mockResolvedValueOnce(quota('elite')).mockResolvedValueOnce(quota('free'));
+    mockFetchHistoryList.mockResolvedValue([
+      item('a', '2026-09-01T00:00:00.000Z', 80),
+      item('b', '2026-09-05T00:00:00.000Z', 88),
+    ]);
+    const { rerender } = await render(<CompareScreen />);
+    await waitFor(() => expect(screen.getByTestId('compare-picker-frame-a')).toBeTruthy());
+    mockOwner = 'another-owner';
+    await rerender(<CompareScreen />);
+    await waitFor(() => expect(screen.getByText(Copy.compare.locked.title)).toBeTruthy());
+    expect(screen.queryByTestId('compare-picker-frame-a')).toBeNull();
+    expect(mockGetQuotaStatus).toHaveBeenCalledTimes(2);
+    expect(mockSign).not.toHaveBeenCalledWith(expect.anything(), 'another-owner', expect.anything());
   });
 });

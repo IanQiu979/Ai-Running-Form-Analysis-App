@@ -32,7 +32,9 @@ describe('a pillar scored on both sides', () => {
     await renderPanel();
 
     // 78 -> 82. The sign glyph and wording come from `formatPillarDelta`, never from this screen.
-    expect(screen.getByText('+4 Posture')).toBeTruthy();
+    expect(screen.getByTestId('compare-change-posture')).toHaveTextContent('+4');
+    expect(screen.getByText('78')).toBeTruthy();
+    expect(screen.getByText('82')).toBeTruthy();
   });
 
   it('carries the certified a11y sentence on the row, not a loose numeral', async () => {
@@ -58,14 +60,14 @@ describe('a pillar not assessed on one side is never a zero', () => {
 });
 
 describe('the panel', () => {
-  it('renders every pillar as its own row, naming the pillar once through the delta sentence', async () => {
+  it('renders every pillar as its own row, naming each pillar even when one or both values are missing', async () => {
     await renderPanel();
 
     for (const id of PACE_PILLARS) {
       expect(screen.getByTestId(`compare-delta-row-${id}`)).toBeTruthy();
     }
-    expect(screen.queryByText('Posture')).toBeNull();
-    expect(screen.queryByText('Cadence')).toBeNull();
-    expect(screen.getByText('+4 Posture')).toBeTruthy();
+    expect(screen.getByText('Posture')).toBeTruthy();
+    expect(screen.getByText('Cadence')).toBeTruthy();
+    expect(screen.queryByTestId('compare-change-cadence')).toBeNull();
   });
 });

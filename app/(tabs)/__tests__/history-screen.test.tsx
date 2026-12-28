@@ -99,7 +99,7 @@ function signedFrameUrl(name: string): string {
 }
 // Four signed URLs on purpose: the row caps its deck at three, and that cap is what this fixture
 // exists to exercise.
-const mockSignFrameStrip = jest.fn(async (_paths: string[]) =>
+const mockSignFrameStrip = jest.fn(async (_paths: string[], _owner: string, _analysis: string) =>
   ['a', 'b', 'c', 'd'].map(signedFrameUrl)
 );
 const mockDeleteHistoryAnalysis = jest.fn(async (_id: string) => ({ ok: true as const }));
@@ -109,13 +109,16 @@ jest.mock('@/lib/history', () => {
   return {
     ...actual,
     fetchHistoryList: (...args: unknown[]) => mockFetchHistoryList(...args),
-    // Wrapped in an arrow, never referenced directly: `jest.mock`'s factory runs when `../history`
-    // is first imported, which is HOISTED above these `const` declarations — a bare
-    // `signFrameStrip: mockSignFrameStrip` binds `undefined` and the screen crashes on call.
-    signFrameStrip: (paths: string[]) => mockSignFrameStrip(paths),
     deleteHistoryAnalysis: (id: string) => mockDeleteHistoryAnalysis(id),
   };
 });
+
+jest.mock('@/lib/result-frames', () => ({
+  signAnalysisFrames: async (paths: string[], owner: string, analysis: string) => {
+    const urls = await mockSignFrameStrip(paths, owner, analysis);
+    return paths.map((path, index) => ({ path, uri: urls[index] ?? null }));
+  },
+}));
 
 function item(id: string, score: number | null): HistoryListItem {
   return {
@@ -203,7 +206,8 @@ describe('history render smoke', () => {
     expect(screen.getByTestId('history-score-b')).toHaveTextContent('—');
     expect(screen.getByText(Copy.result.pillar.notAssessed.generic)).toBeTruthy();
     expect(screen.getAllByText(Copy.history.item.deleteCta)).toHaveLength(2);
-    // four signed URLs came back; exactly three cells are drawn, all of them images.
+    // Only the three displayable, owner-scoped paths are requested.
+    expect(mockSignFrameStrip).toHaveBeenCalledWith(['a', 'b', 'c'], 'user-a', 'a');
     await waitFor(() => expect(screen.getByTestId('history-frame-a-2')).toBeTruthy());
     expect(screen.getByTestId('history-frame-strip-a').props.children).toHaveLength(3);
     expect(screen.queryByTestId('history-frame-a-3')).toBeNull();

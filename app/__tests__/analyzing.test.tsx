@@ -25,12 +25,7 @@ import {
   setPendingAnalyzeFormRequest,
   type AnalyzeFormRequest,
 } from '@/lib/analyze-form';
-import {
-  ANALYZING_LONG_WAIT_DELAY_MS,
-  ANALYZING_STEP_FLOOR_MS,
-  ANALYZING_STEP_KEYS,
-  ANALYZING_TIMEOUT_MS,
-} from '@/lib/analyzing-machine';
+import { ANALYZING_TIMEOUT_MS } from '@/lib/analyzing-machine';
 import { checkConnectivity } from '@/lib/connectivity';
 import type { AnalysingStop } from '@/lib/loading-screens';
 import {
@@ -120,8 +115,7 @@ const mockCheckConnectivity = checkConnectivity as jest.MockedFunction<typeof ch
 const PRO_RESULT = jest.requireActual('@/lib/pace-fixtures').proTierVideoResult;
 const ANALYSIS_ID = 'b144d29b-2348-4043-a96b-581ff4af6dbe';
 
-/** When the caption reaches "Still analyzing" — from the machine's own constants. */
-const LONG_WAIT_AT_MS = ANALYZING_STEP_KEYS.length * ANALYZING_STEP_FLOOR_MS + ANALYZING_LONG_WAIT_DELAY_MS;
+const LONG_WAIT_AT_MS = 30_000;
 
 /** Fresh objects per call, so every identity (`toBe`) assertion is meaningful. Plain base64, so
  *  the viewer and tiles actually draw them. */
@@ -551,8 +545,7 @@ describe('AnalyzingScreen — the #140 marker', () => {
 });
 
 describe('AnalyzingScreen — success', () => {
-  // "Complete · timer stops · hold 300 ms → result fades in".
-  it('shows Done, then replaces to /result/[id] with justAnalyzed only after the 300 ms hold', async () => {
+  it('stages and opens the returned result exactly once without any artificial hold', async () => {
     jest.useFakeTimers();
     try {
       const resolve = deferredSubmit();
@@ -565,13 +558,11 @@ describe('AnalyzingScreen — success', () => {
       });
 
       expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.done.title, { exact: true });
-      expect(mockReplace).not.toHaveBeenCalled();
-      expect(mockClearPendingAnalysisMarker).not.toHaveBeenCalled();
-
-      await advance(Motion.duration.fade - 1);
-      expect(mockReplace).not.toHaveBeenCalled();
-      await advance(1);
-
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      await screen.rerender(<AnalyzingScreen />);
+      await advance(Motion.duration.fade);
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockSetPendingAnalysisResult).toHaveBeenCalledTimes(1);
       expect(mockReplace).toHaveBeenCalledWith({ pathname: '/result/[id]', params: { id: ANALYSIS_ID, justAnalyzed: '1' } });
       expect(mockClearPendingAnalysisMarker).toHaveBeenCalledTimes(1);
       // Review r7-4: the result screen is handed the body the server just sent.
@@ -599,71 +590,72 @@ describe('AnalyzingScreen — the progress states', () => {
     jest.useRealTimers();
   });
 
-  function trackStatuses() {
-    return (['upload', 'read', 'result'] as const).map((key) =>
-      (['done', 'now', 'todo'] as const).find((status) => screen.queryByTestId(`analyzing-track-${key}-${status}`))
-    );
-  }
-
   function viewerFrameLabel() {
     return screen.getByTestId('analyzing-viewer-frame').props.accessibilityLabel;
   }
 
-  it('uploading: title, body, Upload lit, the real third frame in the viewer, the clock at 00:00', async () => {
+  it('stays on the connection check until connectivity actually resolves', async () => {
+    let release: (online: boolean) => void = () => {};
+    mockCheckConnectivity.mockReturnValueOnce(new Promise<boolean>((resolve) => { release = resolve; }));
+    await renderWith();
+    await advance(LONG_WAIT_AT_MS + 1000);
+
+    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.checking.title);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    await act(async () => { release(true); });
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the real request frames and clock, with no inferred server phases or scan', async () => {
     const request = await renderWith();
     await flush();
 
-    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.uploading.title, { exact: true });
-    expect(screen.getByText(Copy.analyzing.phase.uploading.video(5))).toBeTruthy();
-    expect(trackStatuses()).toEqual(['now', 'todo', 'todo']);
-    expect(screen.getByTestId('analyzing-track-upload-now').props.accessibilityLabel).toBe(
-      `${Copy.analyzing.track.upload}, ${Copy.upload.rows.stateNow}`
-    );
-    expect(screen.getByTestId('analyzing-track-result-todo').props.accessibilityLabel).toBe(
-      `${Copy.analyzing.track.result}, ${Copy.upload.rows.stateTodo}`
-    );
-    expect(screen.getByTestId('analyzing-viewer-tag')).toHaveTextContent(Copy.analyzing.viewer.sending, { exact: true });
-    expect(viewerFrameLabel()).toBe('Frame 3 of 5');
+    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.waiting.title);
+    expect(screen.getByText(Copy.analyzing.phase.waiting.video)).toBeTruthy();
+    expect(viewerFrameLabel()).toBe('Frame 1 of 5');
     expect(screen.getByTestId('analyzing-viewer-frame-image').props.source).toEqual([
-      { uri: `data:image/jpeg;base64,${request.frames[2]}` },
+      { uri: `data:image/jpeg;base64,${request.frames[0]}` },
     ]);
-    expect(screen.getByText(Copy.analyzing.viewer.frame(3, 5))).toBeTruthy();
+    expect(screen.getByTestId('analyzing-viewer-frame-image').props.contentFit).toBe('contain');
+    expect(screen.getByTestId('analyzing-viewer-frame-image').props.cachePolicy).toBe('none');
+    expect(screen.getByText(Copy.upload.frame.position(1, 5))).toBeTruthy();
     expect(screen.getByTestId('analyzing-clock').props.accessibilityLabel).toBe(`${Copy.analyzing.clock.elapsed} 00:00`);
     expect(screen.getByTestId('analyzing-strip')).toBeTruthy();
     for (let i = 1; i <= 5; i++) expect(screen.getByTestId(`analyzing-tile-${i}`)).toBeTruthy();
-    // Not reading yet: no scan line.
+    await advance(6000);
+    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.waiting.title);
     expect(screen.queryByTestId('analyzing-scan', HIDDEN)).toBeNull();
+    expect(screen.queryByTestId('analyzing-track', HIDDEN)).toBeNull();
   });
 
-  it('finding your stride: Read lit, the scan line drawn, and the viewer steps through the frames', async () => {
-    await renderWith();
+  it('cycles only the request stills, pauses on selection, and restarts from that frame', async () => {
+    const request = videoRequest();
+    request.timestamps[3] = 1234;
+    await renderWith(request);
     await flush();
-
-    await advance(ANALYZING_STEP_FLOOR_MS);
-
-    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.finding.title, { exact: true });
-    expect(screen.getByText(Copy.analyzing.phase.finding.video(5))).toBeTruthy();
-    expect(trackStatuses()).toEqual(['done', 'now', 'todo']);
-    expect(screen.getByTestId('analyzing-track-upload-done').props.accessibilityLabel).toBe(
-      `${Copy.analyzing.track.upload}, ${Copy.upload.rows.stateDone}`
-    );
-    expect(screen.getByTestId('analyzing-viewer-tag')).toHaveTextContent(Copy.analyzing.viewer.reading, { exact: true });
-    expect(screen.getByTestId('analyzing-scan', HIDDEN)).toBeTruthy();
-    expect(viewerFrameLabel()).toBe('Frame 3 of 5');
-
     await advance(Motion.loading.frameCycle);
+    expect(viewerFrameLabel()).toBe('Frame 2 of 5');
+    await press(screen.getByTestId('analyzing-tile-4'));
+    await advance(Motion.loading.frameCycle * 3);
     expect(viewerFrameLabel()).toBe('Frame 4 of 5');
+    expect(screen.getByTestId('analyzing-time')).toHaveTextContent('1.234s');
+    expect(screen.getByTestId('analyzing-tile-4').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('analyzing-tile-4').props.accessibilityLabel).toBe('Frame 4 of 5, 1.234s');
+    expect(screen.getByTestId('analyzing-playback').props.accessibilityLabel).toBe(Copy.upload.frame.play);
+    await press(screen.getByTestId('analyzing-playback'));
+    await advance(Motion.loading.frameCycle);
+    expect(viewerFrameLabel()).toBe('Frame 5 of 5');
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('still analyzing: the long-wait title, Read still lit', async () => {
+  it('acknowledges elapsed time without claiming completion', async () => {
     await renderWith();
     await flush();
-
     await advance(LONG_WAIT_AT_MS);
 
-    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.longWait.title, { exact: true });
+    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.longWait.title);
     expect(screen.getByText(Copy.analyzing.phase.longWait.body)).toBeTruthy();
-    expect(trackStatuses()).toEqual(['done', 'now', 'todo']);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('the clock counts the attempt in mm:ss', async () => {
@@ -676,48 +668,38 @@ describe('AnalyzingScreen — the progress states', () => {
     expect(screen.getByTestId('analyzing-clock').props.accessibilityLabel).toBe(`${Copy.analyzing.clock.elapsed} 01:05`);
   });
 
-  it('done: every step complete, "Read complete", no scan line', async () => {
-    const resolve = deferredSubmit();
-    await renderWith();
-    await flush();
-    await advance(ANALYZING_STEP_FLOOR_MS);
-
-    await act(async () => {
-      resolve(success());
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-    });
-
-    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.done.title, { exact: true });
-    expect(trackStatuses()).toEqual(['done', 'done', 'done']);
-    expect(screen.getByTestId('analyzing-viewer-tag')).toHaveTextContent(Copy.analyzing.viewer.complete, { exact: true });
-    expect(screen.queryByTestId('analyzing-scan', HIDDEN)).toBeNull();
-  });
-
-  it('reduced motion: no scan line, and the viewer holds one frame while reading', async () => {
+  it('under reduced motion, only manual selection advances the viewer', async () => {
     mockReduceMotion = true;
     await renderWith();
     await flush();
-
-    await advance(ANALYZING_STEP_FLOOR_MS);
-    expect(screen.getByTestId('analyzing-phase-title')).toHaveTextContent(Copy.analyzing.phase.finding.title, { exact: true });
+    expect(screen.queryByTestId('analyzing-playback')).toBeNull();
     expect(screen.queryByTestId('analyzing-scan', HIDDEN)).toBeNull();
-    expect(viewerFrameLabel()).toBe('Frame 3 of 5');
-
+    expect(viewerFrameLabel()).toBe('Frame 1 of 5');
     await advance(Motion.loading.frameCycle * 3);
-    expect(viewerFrameLabel()).toBe('Frame 3 of 5');
+    expect(viewerFrameLabel()).toBe('Frame 1 of 5');
+    await press(screen.getByTestId('analyzing-tile-2'));
+    expect(viewerFrameLabel()).toBe('Frame 2 of 5');
   });
 
-  it('a photo: no strip, the photo label, one frame in the viewer', async () => {
+  it('a single video frame stays a still, even with motion enabled', async () => {
+    await renderWith({ ...videoRequest(), frames: ['QUFB'], timestamps: [133] });
+    await flush();
+    expect(screen.queryByTestId('analyzing-playback')).toBeNull();
+    expect(screen.getByTestId('analyzing-time')).toHaveTextContent('0.133s');
+    expect(screen.getByText(Copy.analyzing.phase.waiting.still)).toBeTruthy();
+  });
+
+  it('a photo: no strip, no timecode, one frame in the viewer', async () => {
     const request = await renderWith(photoRequest());
     await flush();
 
     expect(screen.queryByTestId('analyzing-strip')).toBeNull();
-    expect(screen.getByText(Copy.analyzing.viewer.photo)).toBeTruthy();
+    expect(screen.queryByTestId('analyzing-time')).toBeNull();
     expect(viewerFrameLabel()).toBe('Frame 1 of 1');
     expect(screen.getByTestId('analyzing-viewer-frame-image').props.source).toEqual([
       { uri: `data:image/jpeg;base64,${request.frames[0]}` },
     ]);
-    expect(screen.getByText(Copy.analyzing.phase.uploading.photo)).toBeTruthy();
+    expect(screen.getByText(Copy.analyzing.phase.waiting.still)).toBeTruthy();
   });
 });
 

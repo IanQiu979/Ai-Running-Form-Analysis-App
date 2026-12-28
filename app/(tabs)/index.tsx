@@ -1,10 +1,9 @@
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RecentAnalysis, type RecentAnalysisState } from '@/components/home/recent-analysis';
-import { Marquee } from '@/components/marquee';
 import { SquareButton } from '@/components/ui/square-button';
 import { SquareCard } from '@/components/ui/square-card';
 import { SquareIconButton } from '@/components/ui/square-icon-button';
@@ -13,7 +12,6 @@ import { ArrowRightIcon, SettingsIcon } from '@/components/ui/v23-icons';
 import { Copy } from '@/constants/copy';
 import { Font, Ink, Layout, Space, Type } from '@/constants/v23-theme';
 import { fetchHistoryList, type HistoryListItem } from '@/lib/history';
-import { pillarLabel } from '@/lib/pace-readout';
 import { setPendingAnalyzeFormRequest } from '@/lib/analyze-form';
 import { checkPendingAnalysis } from '@/lib/pending-analysis';
 import {
@@ -28,13 +26,6 @@ import {
 import { takeResumableAnalysis } from '@/lib/resumable-analysis';
 import { useSession } from '@/lib/session-provider';
 import { useAnnounce } from '@/lib/use-announce';
-import { PACE_PILLARS } from '@shared/pace';
-
-/** The four pillar names, in fixed order, for the standing ticker at the foot of the screen. Read
- * from the SAME `PACE_PILLARS` / `pillarLabel` pair the result readout uses, never re-typed here —
- * a marquee that named a fifth pillar, or named one differently from the readout, would be a
- * product lie rather than a styling bug. */
-const PILLAR_TICKER = PACE_PILLARS.map(pillarLabel);
 
 type QuotaState =
   | { status: 'loading' }
@@ -71,21 +62,12 @@ function lastKnownFrom(state: QuotaState): QuotaStatus | null {
   return null;
 }
 
-/** The page's ticker strip is `margin: 0 -24px 128px`. 128 is the bottom safe area (34, already
- *  paid by the content padding) + the floating tab bar (64) + 30 pt of air between the strip and
- *  the bar; the bar's height and this air are what the content pads below the strip, and the safe
- *  area is paid once, by the scroll container's `paddingBottom`. */
-const TICKER_AIR_ABOVE_TAB_BAR = 30;
-const TICKER_STRIP_HEIGHT = 40;
-/** The page's ticker type: `700 20px/24px Barlow Condensed`, +6 % (1.2 pt at 20), uppercase.
- *  Not a `Type` role — the sheet has no 20 pt condensed uppercase — so the page's numbers stand
- *  here, on the one screen that draws them. */
-const TICKER_FONT_SIZE = 20;
-const TICKER_LINE_HEIGHT = 24;
-const TICKER_LETTER_SPACING = 1.2;
-const TICKER_OPACITY = 0.5;
-
 export default function HomeScreen() {
+  const { session } = useSession();
+  return <HomeContent key={session?.user.id} />;
+}
+
+function HomeContent() {
   // Live insets, with the design canvas's safe areas as the floor (the pages were drawn on
   // 59 / 34), same as `components/pillar-story.tsx`. The bottom inset is what the floating tab
   // bar sits above (`app/(tabs)/_layout.tsx`), so the content pays it once here and the bar's
@@ -95,7 +77,7 @@ export default function HomeScreen() {
     styles.content,
     {
       paddingTop: Math.max(insets.top, Layout.canvas.safeTop),
-      paddingBottom: Math.max(insets.bottom, Layout.canvas.safeBottom),
+      paddingBottom: Math.max(insets.bottom, Layout.canvas.safeBottom) + Layout.tabBar.height + Space.xxl,
     },
   ];
   const { session } = useSession();
@@ -330,24 +312,23 @@ export default function HomeScreen() {
           </SquareCard>
         )}
 
-        {/* The page's centre block: the recent analysis, the quota card and the primary CTA,
-            24 pt apart, centred in whatever height is left between the top row and the ticker. */}
         <View style={styles.centerBlock}>
-          {/* The lead card is the user's most recent analysis — the page's "Overall" card with
-              the numeral and the P/A/C/E row — and tapping it reopens that result. With no history
-              it is the page's dashed empty box. See `components/home/recent-analysis.tsx` for the
-              four states and why a failed read is a separate one from "empty". */}
-          <RecentAnalysis
-            state={recent}
-            onOpen={(item) => {
-              router.push({ pathname: '/result/[id]', params: { id: item.id } });
+          <Text style={styles.brand}>{Copy.entry.hero.brand}</Text>
+          <SquareButton
+            label={ctaLabel}
+            accessibilityHint={ctaHint ?? undefined}
+            disabled={!ctaEnabled}
+            onPress={() => {
+              if (ctaKind === 'upgradeToAnalyze' || ctaKind === 'upgradeForMore') {
+                router.push('/paywall');
+              } else {
+                router.push('/capture');
+              }
             }}
+            trailing={<ArrowRightIcon />}
+            testID="home-primary-cta"
           />
-
-          {/* The quota card: the page's 16 pt card with a centred mono caption and, for a
-              period-based plan, the "Renews …" line under it in `ink3` — the page draws that line
-              `#5C5C5C`, so this is the one line on the screen the placeholder tone carries. */}
-          <SquareCard style={styles.quotaCard} testID="home-quota-card">
+          <View style={styles.quotaCard} testID="home-quota-card">
             {quota.status === 'loading' && (
               <>
                 <ActivityIndicator color={Ink.ink2} testID="home-quota-loading" />
@@ -403,49 +384,22 @@ export default function HomeScreen() {
                 </Pressable>
               </>
             )}
-          </SquareCard>
+          </View>
 
-          {/* Wired into the capture flow by M2 (issue #36): source picker -> camera/library ->
-              frames.ts. This is the entry point to the product's only job, so without it #86's
-              MVP gate ("a stranger can go sign-up -> analysis -> result with no dead end")
-              cannot pass.
-
-              Issues #54/#15: the label, enabled state, and a11y hint above are all derived from
-              the SAME `quota` this screen fetched — the caption and the CTA can no longer
-              disagree with each other the way the old client-side mirror sometimes could.
-              Gating is still a display decision, not a business rule: `reserve_analysis`
-              re-checks server-side regardless and stays the sole authority (CLAUDE.md).
-
-              An exhausted user is routed to the Paywall (issue #52) rather than left on a dead
-              button — that dead button, sitting under an offer of a free analysis, WAS issue #15.
-              The Paywall takes no params: it re-reads quota itself, so it stays honest however it
-              was reached. */}
-          <SquareButton
-            label={ctaLabel}
-            accessibilityHint={ctaHint ?? undefined}
-            disabled={!ctaEnabled}
-            onPress={() => {
-              if (ctaKind === 'upgradeToAnalyze' || ctaKind === 'upgradeForMore') {
-                router.push('/paywall');
-              } else {
-                router.push('/capture');
-              }
+          {recent.status === 'empty' && (
+            <View>
+              <Image accessible={false} source={require('@/assets/stride/poster.jpg')} style={styles.poster} />
+              <Text style={styles.example}>{Copy.entry.hero.example}</Text>
+            </View>
+          )}
+          <RecentAnalysis
+            state={recent}
+            onOpen={(item) => {
+              router.push({ pathname: '/result/[id]', params: { id: item.id } });
             }}
-            trailing={<ArrowRightIcon />}
-            testID="home-primary-cta"
           />
-        </View>
 
-        {/* The standing ticker. It names the four things this app measures, which is the only
-            place a user who has not yet submitted anything can learn them. Sourced from the same
-            PACE_PILLARS the readout renders — see PILLAR_TICKER at the top of this file. */}
-        <Marquee
-          items={PILLAR_TICKER}
-          textStyle={styles.tickerText}
-          separatorStyle={styles.tickerText}
-          style={styles.ticker}
-          testID="home-pillar-ticker"
-        />
+        </View>
       </ScrollView>
     </View>
   );
@@ -499,23 +453,22 @@ const styles = StyleSheet.create({
     opacity: PRESSED_OPACITY,
   },
   centerBlock: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: Space.xl,
+    marginTop: Space.lg,
+    gap: Space.lg,
   },
   quotaCard: {
     alignItems: 'center',
     gap: Space.xs,
   },
   quotaCaption: {
-    ...Type.mono,
+    ...Type.bodySm,
     color: Ink.ink2,
     textAlign: 'center',
   },
   // The page-mandated `#5C5C5C` "Renews …" line — the one line of copy on the screen in `ink3`.
   quotaRenews: {
     ...Type.small,
-    color: Ink.ink3,
+    color: Ink.ink2,
     textAlign: 'center',
   },
   // Status captions the page does not draw (anti-farm blocked / cooldown, stale last-known
@@ -525,21 +478,7 @@ const styles = StyleSheet.create({
     color: Ink.ink2,
     textAlign: 'center',
   },
-  // The page's strip: 40 pt tall, bled to the screen edges past the gutter, at half opacity, with
-  // the tab bar's height plus its air below it (the safe area is the content's own padding).
-  ticker: {
-    height: TICKER_STRIP_HEIGHT,
-    justifyContent: 'center',
-    marginHorizontal: -Layout.gutter,
-    marginBottom: Layout.tabBar.height + TICKER_AIR_ABOVE_TAB_BAR,
-    opacity: TICKER_OPACITY,
-  },
-  tickerText: {
-    fontFamily: Font.condensed.bold,
-    fontSize: TICKER_FONT_SIZE,
-    lineHeight: TICKER_LINE_HEIGHT,
-    letterSpacing: TICKER_LETTER_SPACING,
-    textTransform: 'uppercase',
-    color: Ink.ink,
-  },
+  brand: { ...Type.display, color: Ink.ink },
+  poster: { width: '100%', height: 260, resizeMode: 'contain', backgroundColor: Ink.bgRaised },
+  example: { ...Type.monoCaption, color: Ink.ink2, marginTop: Space.sm },
 });

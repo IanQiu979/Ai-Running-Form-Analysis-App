@@ -160,13 +160,12 @@ describe('SettingsScreen rows (V23-12)', () => {
     expect(screen.getByRole('header', { name: 'Privacy' })).toBeTruthy();
   });
 
-  it('Account: the email as a value, and Sign out as both a row label and its action', async () => {
+  it('Account: the email as a value, and a single full-row Sign out action', async () => {
     await renderSettled();
 
     expect(screen.getByText('Email')).toBeTruthy();
     expect(screen.getByText('ian@example.com')).toBeTruthy();
-    // The page shows the word twice: the row's label and the action on its right.
-    expect(screen.getAllByText('Sign out')).toHaveLength(2);
+    expect(screen.getAllByText('Sign out')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
@@ -177,7 +176,7 @@ describe('SettingsScreen rows (V23-12)', () => {
     expect(screen.getByText('3 of 5 analyses remaining this period')).toBeTruthy();
     expect(screen.getByText('Renews')).toBeTruthy();
     expect(screen.getByText('Oct 12, 2026')).toBeTruthy();
-    expect(screen.getAllByText('See plans')).toHaveLength(2);
+    expect(screen.getAllByText('See plans')).toHaveLength(1);
 
     await press(screen.getByRole('button', { name: 'See plans' }));
     expect(mockRouter.push).toHaveBeenCalledWith('/paywall');

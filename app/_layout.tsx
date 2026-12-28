@@ -202,7 +202,7 @@ function RootLayoutNav() {
         </Stack>
         </SafeAreaProvider>
       </View>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
     </ThemeProvider>
   );
 }

@@ -1,21 +1,9 @@
-/**
- * The parts the Preparing (`app/capture/extracting.tsx`) and Analysing (`app/analyzing.tsx`)
- * screens share (2026-10-06, Claude Design "Preparing & Analysing — V23"): the 56 pt header, a
- * frame tile, the checklist, the stop-state icon box and headline, the "not counted" line, and the
- * two motions — the in-progress pulse and the viewer's scan line.
- *
- * FRAMES ARE THE RUNNER'S OWN. A tile draws the real extracted frame (`<DuotoneFrame
- * deviceBase64>`, the app's duotone grade, no cache) — never the page's stick-figure placeholder —
- * and carries "Frame 2 of 5" for a screen reader.
- *
- * REDUCED MOTION. Every motion here takes `reduceMotion` and, when it is set, renders its first
- * frame and stops: the pulse holds at full opacity, the scan line is not mounted at all. The page
- * draws the same reduced-motion artboards.
- */
-import { memo, useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+/** Shared preparation, analysis, captured frame and recovery controls. */
+import { Children, memo, useEffect, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
+  FadeIn,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -33,7 +21,7 @@ import {
   TickIcon,
   WifiOffIcon,
 } from '@/components/ui/v23-icons';
-import { Chrome, Ink, Layout, Motion, Space, Type } from '@/constants/v23-theme';
+import { Ink, Layout, Motion, Space, Type } from '@/constants/v23-theme';
 
 // -------------------------------------------------------------------------------------------
 // Motion
@@ -81,50 +69,6 @@ export function Pulse({
   );
 }
 
-/**
- * The one motion over the frame viewer while it reads: a 1 pt line travelling down and back up.
- * It stands for "reading", and only that — no skeleton, no joint markers: nothing on the device
- * tracks a pose, and the screen must not imply it does. Not mounted under reduced motion.
- */
-export function ScanLine({ testID }: { testID?: string }) {
-  const [travel, setTravel] = useState<number | null>(null);
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    if (travel === null) return;
-    progress.value = 0;
-    progress.value = withRepeat(
-      withTiming(1, { duration: Motion.loading.scan, easing: Easing.inOut(Easing.ease) }),
-      -1,
-      true
-    );
-    return () => cancelAnimation(progress);
-  }, [travel, progress]);
-
-  const lineStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: SCAN_INSET + progress.value * Math.max(0, (travel ?? 0) - 2 * SCAN_INSET) }],
-  }));
-
-  function handleLayout(event: LayoutChangeEvent) {
-    setTravel(event.nativeEvent.layout.height);
-  }
-
-  return (
-    <View
-      testID={testID}
-      style={StyleSheet.absoluteFill}
-      onLayout={handleLayout}
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[styles.scanLine, lineStyle]} />
-    </View>
-  );
-}
-
-/** The page's 10 pt margin at each end of the scan's travel. */
-const SCAN_INSET = Layout.loading.stackGap;
-
 // -------------------------------------------------------------------------------------------
 // Header
 // -------------------------------------------------------------------------------------------
@@ -158,18 +102,12 @@ export function HeaderBack({ label, onPress, testID }: { label: string; onPress:
 // Frames
 // -------------------------------------------------------------------------------------------
 
-export type FrameTileProps = {
-  /** The frame's bytes when it exists on this device yet; `null` draws an empty slot. */
+type FrameTileProps = {
   base64: string | null;
-  /** "Frame 2 of 5" — every tile is announced, empty or not. */
   accessibilityLabel: string;
-  /** Bottom-left mono caption: a timestamp ("0.40s") or an index ("02"). */
   caption?: string;
-  /** `now` rings the tile in `ink` and marks its corner; `done` fills it; `todo` is an outline. */
-  status: 'done' | 'now' | 'todo';
-  /** The page draws Preparing's tiles at 3:4 and Analysing's at 1:1. */
-  aspectRatio: number;
-  /** Pulses the `now` tile (Preparing). */
+  selected?: boolean;
+  onSelect?: () => void;
   pulse?: boolean;
   reduceMotion: boolean;
   testID?: string;
@@ -179,61 +117,77 @@ export const FrameTile = memo(function FrameTile({
   base64,
   accessibilityLabel,
   caption,
-  status,
-  aspectRatio,
-  pulse = false,
+  selected,
+  onSelect,
+  pulse,
   reduceMotion,
   testID,
 }: FrameTileProps) {
   const body = (
-    <View
-      style={[
-        styles.tile,
-        { aspectRatio },
-        status === 'now' && styles.tileNow,
-        status === 'done' && styles.tileDone,
-      ]}>
-      {base64 ? (
-        <DuotoneFrame
-          deviceBase64={base64}
-          accessibilityLabel={accessibilityLabel}
-          style={StyleSheet.absoluteFill}
-          testID={testID ? `${testID}-frame` : undefined}
-        />
-      ) : null}
+    <>
+      <View style={[styles.tile, selected && styles.selected]}>
+        {base64 ? (
+          <Animated.View
+            entering={reduceMotion ? undefined : FadeIn.duration(Motion.duration.page)}
+            style={StyleSheet.absoluteFill}>
+            <DuotoneFrame
+              deviceBase64={base64}
+              contentFit="contain"
+              accessibilityLabel={accessibilityLabel}
+              style={StyleSheet.absoluteFill}
+              testID={testID ? `${testID}-frame` : undefined}
+            />
+          </Animated.View>
+        ) : pulse ? (
+          <Pulse active reduceMotion={reduceMotion}>
+            <View style={styles.rowMarkNow} />
+          </Pulse>
+        ) : null}
+      </View>
       {caption ? (
-        // Hidden from the a11y tree: the tile's label already names the frame.
-        <View style={styles.tileCaptionBox} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Text style={styles.tileCaption}>{caption}</Text>
-        </View>
+        <Text style={[styles.tileCaption, selected && styles.selectedCaption]}>{caption}</Text>
       ) : null}
-      {status === 'now' ? <View style={styles.tileMark} /> : null}
-    </View>
+    </>
   );
 
+  if (onSelect) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        accessibilityLabel={caption ? `${accessibilityLabel}, ${caption}` : accessibilityLabel}
+        testID={testID}
+        onPress={onSelect}
+        style={({ pressed }) => pressed && styles.pressed}>
+        {body}
+      </Pressable>
+    );
+  }
+
   return (
-    <View
-      testID={testID}
-      style={styles.tileCell}
-      // A tile with a frame is announced by its image; an empty one still needs its label.
-      accessible={!base64}
-      accessibilityLabel={base64 ? undefined : accessibilityLabel}>
-      {status === 'now' && pulse ? (
-        <Pulse active reduceMotion={reduceMotion}>
-          {body}
-        </Pulse>
-      ) : (
-        body
-      )}
+    <View testID={testID} accessible={!base64} accessibilityLabel={base64 ? undefined : accessibilityLabel}>
+      {body}
     </View>
   );
 });
 
-/** A row of tiles sharing the width equally, with the page's 6 pt gap. */
-export function FrameStrip({ children, style, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
+/** Keep each timecode legible. A longer burst wraps to two rows, and larger type
+ * gets fewer columns instead of truncated timestamps or undersized targets. */
+export function FrameStrip({ children, testID }: { children: ReactNode; testID?: string }) {
+  const { width, fontScale } = useWindowDimensions();
+  const gap = Layout.loading.tileGap;
+  const usable = width - 2 * Layout.loading.gutter;
+  const minimum = Layout.controlHeight * Math.max(1, fontScale);
+  const capacity = Math.max(1, Math.floor((usable + gap) / (minimum + gap)));
+  const count = Children.count(children);
+  const columns = Math.min(capacity, count > 5 ? 4 : Math.max(3, count));
+  const cell = Math.floor((usable - (columns - 1) * gap) / columns);
+
   return (
-    <View testID={testID} style={[styles.strip, style]}>
-      {children}
+    <View testID={testID} style={styles.strip}>
+      {Children.map(children, (child) => (
+        <View style={{ width: cell }}>{child}</View>
+      ))}
     </View>
   );
 }
@@ -357,7 +311,7 @@ export function StopHeadline({
             <StopGlyph name={inlineIcon} color={tone} size={16} strokeWidth={2} />
           </View>
         ) : null}
-        <Text style={[Type.eyebrow, { color: tone }]}>{eyebrow}</Text>
+        <Text style={[Type.eyebrow, { color: tone, flexShrink: 1 }]}>{eyebrow}</Text>
       </View>
       <Text style={styles.stopTitle} accessibilityRole="header" accessibilityLabel={title}>
         {title}
@@ -381,16 +335,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.6,
   },
-  scanLine: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: Layout.hairline,
-    backgroundColor: Chrome.scan,
-  },
   header: {
-    height: Layout.loading.headerHeight,
+    minHeight: Layout.loading.headerHeight,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -404,45 +351,36 @@ const styles = StyleSheet.create({
   },
   strip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Layout.loading.tileGap,
-  },
-  tileCell: {
-    flex: 1,
-    minWidth: 0,
+    justifyContent: 'center',
   },
   tile: {
+    aspectRatio: 1,
+    minHeight: Layout.hitTarget,
+    maxHeight: Layout.controlHeight + Space.xl,
+    backgroundColor: Ink.bgRaised,
     borderWidth: Layout.hairline,
     borderColor: Ink.line,
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  tileNow: {
-    borderColor: Ink.ink,
-    backgroundColor: Ink.bgRaised,
-  },
-  tileDone: {
-    backgroundColor: Ink.bgPlaceholder,
-  },
-  // A chip of the page black under the caption, so it reads over a bright frame.
-  tileCaptionBox: {
-    position: 'absolute',
-    left: Layout.loading.captionInset,
-    bottom: Layout.loading.captionInset,
-    paddingHorizontal: Layout.loading.captionInset,
-    backgroundColor: Chrome.scrim,
+  selected: {
+    borderWidth: Layout.scoreBar,
+    borderColor: Ink.signal,
   },
   tileCaption: {
-    ...Type.monoMicro,
-    color: Ink.ink,
+    ...Type.monoCaption,
+    textTransform: 'none',
+    letterSpacing: 0,
+    textAlign: 'center',
+    marginTop: Space.xs,
+    color: Ink.ink2,
   },
-  tileMark: {
-    position: 'absolute',
-    left: Space.xs,
-    top: Space.xs,
-    width: Layout.loading.activeMark,
-    height: Layout.loading.activeMark,
-    backgroundColor: Ink.ink,
+  selectedCaption: {
+    color: Ink.signal,
+    textDecorationLine: 'underline',
   },
   card: {
     backgroundColor: Ink.bgRaised,
@@ -451,12 +389,14 @@ const styles = StyleSheet.create({
   },
   row: {
     minHeight: Layout.loading.row,
+    paddingVertical: Space.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.md,
     paddingHorizontal: Layout.loading.rowPadding,
   },
   rowBetween: {
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
   },
   rowRule: {
@@ -472,7 +412,7 @@ const styles = StyleSheet.create({
   rowMarkNow: {
     width: Layout.loading.rowMark,
     height: Layout.loading.rowMark,
-    backgroundColor: Ink.ink,
+    backgroundColor: Ink.signal,
   },
   rowMarkTodo: {
     width: Layout.loading.rowMark,
@@ -489,6 +429,7 @@ const styles = StyleSheet.create({
     color: Ink.ink2,
   },
   rowValue: {
+    flexShrink: 1,
     ...Type.monoValue,
     color: Ink.ink2,
     textTransform: 'uppercase',
@@ -498,6 +439,7 @@ const styles = StyleSheet.create({
     color: Ink.ink2,
   },
   kvValue: {
+    flexShrink: 1,
     ...Type.mono,
     color: Ink.ink,
     textTransform: 'uppercase',
@@ -519,7 +461,7 @@ const styles = StyleSheet.create({
     gap: Space.sm,
   },
   stopTitle: {
-    ...Type.displayLg,
+    ...Type.display,
     color: Ink.ink,
   },
   stopBody: {
@@ -528,6 +470,7 @@ const styles = StyleSheet.create({
   },
   notCountedBox: {
     minHeight: Layout.loading.row,
+    paddingVertical: Space.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Layout.loading.stackGap,
@@ -537,6 +480,7 @@ const styles = StyleSheet.create({
     borderColor: Ink.line,
   },
   notCountedBoxText: {
+    flexShrink: 1,
     ...Type.bodySm,
     color: Ink.ink,
   },
@@ -547,6 +491,7 @@ const styles = StyleSheet.create({
     gap: Layout.loading.noteGap,
   },
   notCountedNoteText: {
+    flexShrink: 1,
     ...Type.small,
     color: Ink.ink2,
   },

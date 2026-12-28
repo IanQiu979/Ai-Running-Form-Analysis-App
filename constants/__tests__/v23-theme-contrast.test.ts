@@ -36,12 +36,12 @@ describe('V23 theme sheet — colour contracts', () => {
     }
   });
 
-  it('is monochrome apart from danger — no other role carries a hue', () => {
+  it('is monochrome apart from signal and danger — no other role carries a hue', () => {
     const chromatic = Object.entries(Ink).filter(([, hex]) => {
       const [r, g, b] = [hex.slice(1, 3), hex.slice(3, 5), hex.slice(5, 7)];
       return !(r === g && g === b);
     });
-    expect(chromatic.map(([name]) => name)).toEqual(['danger']);
+    expect(chromatic.map(([name]) => name)).toEqual(['signal', 'danger']);
   });
 });
 

@@ -83,7 +83,7 @@ export function ResultDisclaimer({ reduceMotion: reduceMotionOverride }: ResultD
   }
 
   const fullText = (
-    <Text testID="result-disclaimer-text" style={[Type.footnote, styles.text, styles.full]}>
+    <Text testID="result-disclaimer-text" style={[Type.bodySm, styles.text, styles.full]}>
       {Copy.result.disclaimer.footer}
     </Text>
   );
@@ -97,7 +97,7 @@ export function ResultDisclaimer({ reduceMotion: reduceMotionOverride }: ResultD
       onPress={toggle}
       style={({ pressed }) => pressed && styles.pressed}>
       <View style={styles.row}>
-        <Text style={[Type.footnote, styles.text, styles.summary]}>{Copy.result.disclaimer.summary}</Text>
+        <Text style={[Type.bodySm, styles.text, styles.summary]}>{Copy.result.disclaimer.summary}</Text>
         <Animated.View style={chevronStyle}>
           <ChevronDownIcon />
         </Animated.View>
@@ -124,6 +124,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.sm,
+    justifyContent: 'space-between',
+    borderTopWidth: Layout.hairline,
+    borderColor: Ink.line,
   },
   text: {
     color: Ink.ink2,

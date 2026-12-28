@@ -33,7 +33,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -180,6 +180,7 @@ export default function RecordScreen() {
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.permissionScroll, { paddingTop: safeTop, paddingBottom: safeBottom }]}>
+          <Image accessible={false} source={require('@/assets/stride/poster.jpg')} style={styles.example} />
           <SquareCard padding={Layout.cardPaddingLg} style={styles.permissionPanel}>
             <Text accessibilityRole="header" style={styles.permissionTitle}>
               {Copy.capture.permission.camera.title}
@@ -205,6 +206,7 @@ export default function RecordScreen() {
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.permissionScroll, { paddingTop: safeTop, paddingBottom: safeBottom }]}>
+          <Image accessible={false} source={require('@/assets/stride/poster.jpg')} style={styles.example} />
           <SquareCard padding={Layout.cardPaddingLg} style={styles.permissionPanel}>
             <Text accessibilityRole="header" style={styles.permissionTitle}>
               {Copy.capture.permission.camera.denied.title}
@@ -332,11 +334,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: Layout.gutter,
   },
+  example: { width: '100%', height: 230, resizeMode: 'contain', backgroundColor: Ink.bgRaised },
   permissionPanel: {
     gap: Space.md,
   },
   permissionTitle: {
-    ...Type.h2,
+    ...Type.displaySm,
     color: Ink.ink,
   },
   permissionBody: {
@@ -351,11 +354,13 @@ const styles = StyleSheet.create({
   },
   // The page's `top:59px; left:24px; right:24px` row over the preview.
   topOverlay: {
+    backgroundColor: Ink.bg,
     position: 'absolute',
     left: Layout.gutter,
     right: Layout.gutter,
   },
   timer: {
+    paddingVertical: Space.sm, backgroundColor: Ink.bg,
     ...Type.mono,
     color: Ink.ink,
     textAlign: 'center',
@@ -372,6 +377,7 @@ const styles = StyleSheet.create({
     gap: Space.lg,
   },
   overlayLine: {
+    paddingVertical: Space.sm, backgroundColor: Ink.bg,
     ...Type.footnote,
     color: Ink.ink,
     textAlign: 'center',
@@ -382,7 +388,8 @@ const styles = StyleSheet.create({
     height: Layout.recordButton.size,
     borderWidth: Layout.recordButton.border,
     borderColor: Ink.ink,
-    borderRadius: Layout.radius,
+    borderRadius: Layout.recordButton.size,
+    backgroundColor: Ink.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -391,7 +398,8 @@ const styles = StyleSheet.create({
     height: Layout.recordButton.stop,
   },
   recordMarkIdle: {
-    backgroundColor: Ink.ink,
+    width: Layout.hitTarget, height: Layout.hitTarget, borderRadius: Layout.hitTarget,
+    backgroundColor: Ink.danger,
   },
   recordMarkStop: {
     backgroundColor: Ink.danger,
