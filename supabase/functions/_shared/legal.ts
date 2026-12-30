@@ -11,4 +11,4 @@
  * `supabase functions deploy` bundle, and the SERVER stamps the version — the client never sends
  * it (a client-supplied version would let a caller record consent against a policy nobody saw).
  */
-export const PRIVACY_POLICY_VERSION = '2026-09-20';
+export const PRIVACY_POLICY_VERSION = '2026-12-30';

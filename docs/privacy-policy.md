@@ -12,16 +12,16 @@
   `docs/blocked-on-apple.md`, not here.
 -->
 
-# Pace Analysis AI — Privacy Policy
+# PACE RUNNING — Privacy Policy
 
-**Last updated: 2026-09-20**
+**Last updated: 2026-12-30**
 
-Pace Analysis AI ("the app," "we," "us") is operated by **Ian Qiu**, a sole trader
+PACE RUNNING ("the app," "we," "us") is operated by **Ian Qiu**, a sole trader
 established in **Thailand**, who is the data controller for everything described below. This
 policy explains what we collect when you use the app, why, how long we keep it, who else sees
 it, and how to get it deleted.
 
-Pace Analysis AI is built and run by Ian Qiu, a **McMillan Running certified coach** (certified
+PACE RUNNING is built and run by Ian Qiu, a **McMillan Running certified coach** (certified
 May 2026). The form rubric every analysis applies — the four pillars, their metric ranges, and
 the injury-risk flags — is his own coaching work; the AI applies that rubric to your frames.
 
@@ -29,7 +29,7 @@ the injury-risk flags — is his own coaching work; the AI applies that rubric t
 
 ## This is not medical advice
 
-Pace Analysis AI analyzes a photo or video of your running form and returns scores and
+PACE RUNNING analyzes a photo or video of your running form and returns scores and
 feedback, including flags for movement patterns that research associates with elevated
 injury risk. **It does not diagnose injuries or conditions, and it is not a substitute for
 a doctor or a qualified sports physiotherapist.** If you have pain, swelling, or a
@@ -42,7 +42,7 @@ professional. Never keep running through sharp or worsening pain to get an analy
 
 | Data | What it is | Why we collect it | Legal basis |
 |---|---|---|---|
-| Email address and auth identifiers | Your email, and an identifier from Google sign-in if you use it, plus your account ID | To create and secure your account, and to let you sign in | Contract (GDPR Art. 6(1)(b)) — necessary to provide the account you asked for |
+| Email address and auth identifiers | Your account ID and, if you register, your email and any Google sign-in identifier | To create and secure your account, and to let you sign in | Contract (GDPR Art. 6(1)(b)) — necessary to provide the account you asked for |
 | Extracted frames from your photo or video | Still images pulled from your submission, showing your body and possibly your face | To generate your form analysis | Contract (GDPR Art. 6(1)(b)) |
 | Your analysis results | Scores, injury-risk flags, and posture descriptions for each analysis | To show you your results and let you revisit them in Past Analyses | Consent (GDPR Art. 6(1)(a)), plus explicit consent for special category health data (GDPR Art. 9(2)(a)) — see below |
 | Usage details | Your subscription tier, how many analyses you've run, whether you submitted a photo or video, and timestamps | To enforce your plan's limits and keep your account working correctly | Contract (GDPR Art. 6(1)(b)) |
@@ -53,6 +53,23 @@ leaves your device**. The app extracts a small number of still frames from it on
 phone, and only those extracted frames are uploaded and analyzed. We never receive or
 store the video itself.
 
+### When you continue as a guest
+
+You can use the app without entering an email or choosing a password. We create a unique
+guest ID and an internal placeholder address to keep your history private. Your device
+securely stores your session and a separate random code. The server receives this code at
+setup and stores a hash of it to verify requests to delete your guest data.
+
+**Signing out ends your access to guest history.** You cannot sign back in to that guest
+session. Signing out leaves your saved data on the server. To remove it, use Delete account
+in Settings before signing out. Losing the device or clearing the session can also prevent
+you from recovering your history.
+
+To limit automated sign-ups, we use Cloudflare Turnstile and keep a keyed fingerprint
+derived from your network address and the time of the guest request. The rate limit uses
+a rolling 24-hour window. The next guest reservation check removes expired entries.
+These entries contain no guest ID and survive account deletion until that cleanup.
+
 ### Your results, and what you agree to
 
 The frames themselves — plain images of you running — are not used to recognise or
@@ -62,7 +79,7 @@ The *results* are different. Scores, injury-risk flags, and posture descriptions
 information about your body and your health, and we treat them as health data under data
 protection law (GDPR Article 9).
 
-We ask you to agree once, when you create your account (or, for a Google sign-in, the first
+We ask you to agree when you start a guest session or create your account (or, for a Google sign-in, the first
 time you use it). On that same page as the account terms, you must actively tick a statement
 confirming that the photos and videos you upload are health-related data processed by AI
 (Anthropic) to analyse your running form, and that any photo or video you upload or record —
@@ -98,10 +115,12 @@ Our service providers are:
   ap-southeast-2 / Sydney region). Supabase stores your account, your extracted frames,
   and your results on our behalf, under a data processing arrangement, and does not use
   your data for its own purposes.
+- **Cloudflare Turnstile** checks for automated requests during guest entry and sign-up.
+  Cloudflare receives network and browser information for that check.
 - **Google** provides Sign in with Google, if you choose that sign-in method. Google acts
   as an identity provider for that flow only.
 - **Have I Been Pwned** (operated by Superlative Enterprises, served via Cloudflare) is
-  contacted when you create an account, to check whether the password you chose has appeared
+  contacted when you choose a password for a new account, to check whether the password you chose has appeared
   in a known data breach. **Your password never leaves your device.** We hash it on your
   device and send only the first five characters of that hash — a fragment shared by many
   thousands of different passwords, from which yours cannot be identified. HIBP and
@@ -142,7 +161,7 @@ processing agreement — and name it here before that happens.
   until you delete your account** — whichever comes first. There is currently no separate
   automatic expiry beyond that.
 - Deleting a single analysis removes its stored frames and its result immediately.
-  Deleting your account removes everything: your account, every analysis, and every
+  Deleting your account removes your account, every analysis, and every
   stored frame.
 - Deleted data may persist briefly afterward in our **encrypted backups**, until the
   backup cycle catches up, and request metadata (not frame bytes or analysis results) may
@@ -190,8 +209,8 @@ your personal information.
 
 ## Age
 
-You must be **13 or older** to use Pace Analysis AI. Creating an account asks which age range you
-are in — 18 or older, or 13 to 17 — and does not offer an option for anyone younger; we do not
+You must be **13 or older** to use PACE RUNNING. Guest entry and account creation ask which age range you
+are in — 18 or older, or 13 to 17 — and do not offer an option for anyone younger; we do not
 knowingly hold an account for anyone under 13, and if we learn that we do, we delete it.
 
 If you are **13 to 17**, you may use the app **only with the consent of a parent or guardian**,
@@ -207,7 +226,7 @@ consent record with it.
 
 ## Other people in your media
 
-Pace Analysis AI is intended for the account holder's own running form. If your photo or video
+PACE RUNNING is intended for the account holder's own running form. If your photo or video
 includes another person — a friend, a coached athlete, or a minor — you're responsible for having
 their (or their parent's/guardian's, for a minor) permission before submitting it.
 

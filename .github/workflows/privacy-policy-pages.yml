@@ -56,12 +56,12 @@ jobs:
           set -euo pipefail
           mkdir -p _pages_src/_layouts _pages_src/assets/fonts
           {
-            printf -- '---\nlayout: default\ntitle: Pace Analysis AI — Privacy Policy\npermalink: /privacy-policy/\n---\n\n'
+            printf -- '---\nlayout: default\ntitle: PACE RUNNING — Privacy Policy\npermalink: /privacy-policy/\n---\n\n'
             awk 'NR == 1 { skip = ($0 == "<!--") } skip { if ($0 == "-->") skip = 0; next } { print }' docs/privacy-policy.md
           } > _pages_src/privacy-policy.md
-          grep -qxF '# Pace Analysis AI — Privacy Policy' _pages_src/privacy-policy.md
-          printf -- '---\nlayout: default\ntitle: Pace Analysis AI\npermalink: /\n---\n\n[Privacy Policy](./privacy-policy/)\n' > _pages_src/index.md
-          printf 'title: Pace Analysis AI\ndescription: Privacy policy for the Pace Analysis AI app\n' > _pages_src/_config.yml
+          grep -qxF '# PACE RUNNING — Privacy Policy' _pages_src/privacy-policy.md
+          printf -- '---\nlayout: default\ntitle: PACE RUNNING\npermalink: /\n---\n\n[Privacy Policy](./privacy-policy/)\n' > _pages_src/index.md
+          printf 'title: PACE RUNNING\ndescription: Privacy policy for the PACE RUNNING app\n' > _pages_src/_config.yml
           cp docs/privacy-policy-theme/default.html _pages_src/_layouts/default.html
           cp docs/privacy-policy-theme/style.css _pages_src/assets/style.css
           cp docs/privacy-policy-theme/fonts/*.woff2 _pages_src/assets/fonts/
