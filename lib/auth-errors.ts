@@ -184,6 +184,8 @@ export function mapSignupWithCaptchaError(code: SignupWithCaptchaErrorCode): str
   switch (code) {
     case 'guest_rate_limited':
       return 'Too many guest sessions. Please try again later.';
+    case 'guest_storage_unavailable':
+      return 'Secure storage is unavailable. Unlock your device and reopen the app. If this continues, contact support.';
     case 'guest_unavailable':
       return 'Guest access is unavailable right now. Please try again later.';
     case 'captcha_invalid':

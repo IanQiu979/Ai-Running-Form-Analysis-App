@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import * as SecureStore from 'expo-secure-store';
 
+import { startGuestSession } from '@/lib/signup-with-captcha';
 import { grantConsent, UPLOAD_HEALTH_CONSENT, FUTURE_UPLOADS_ATTESTATION_CONSENT } from '@/lib/consent';
 import { supabase } from '@/lib/supabase';
 import { handleSignupWithCaptcha } from '@shared/signup-with-captcha';
@@ -20,6 +21,8 @@ jest.mock('expo-crypto', () => ({
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
   setItemAsync: jest.fn().mockResolvedValue(undefined),
+  getItemAsync: jest.fn().mockResolvedValue('0a'.repeat(32)),
+  deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('@/lib/session-provider', () => ({
   useSession: () => ({ corruptedSessionError: null, clearCorruptedSessionError: jest.fn() }),
@@ -144,3 +147,19 @@ it.each([
   await press('mock-token');
   expect(screen.getByTestId('guest-submit')).toBeEnabled();
 });
+
+it.each(['write', 'read', 'mismatch', 'cleanup'])(
+  'does not request a guest slot if the device storage %s check fails',
+  async failure => {
+    const unavailable = new Error('Keychain unavailable');
+    if (failure === 'write') jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(unavailable);
+    if (failure === 'read') jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(unavailable);
+    if (failure === 'mismatch') jest.mocked(SecureStore.getItemAsync).mockResolvedValueOnce('ab'.repeat(32));
+    if (failure === 'cleanup') jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(unavailable);
+    const result = await startGuestSession('challenge-token', { ageBand: '18_plus', guardianConsent: false });
+    expect(result).toEqual({ ok: false, code: 'guest_storage_unavailable' });
+    expect(invoke).not.toHaveBeenCalled();
+    expect(setSession).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('pace.guest.preflight');
+  }
+);

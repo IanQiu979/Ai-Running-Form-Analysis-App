@@ -64,6 +64,7 @@ export interface SignupWithCaptchaSession {
 export type SignupWithCaptchaErrorCode =
   | 'guest_rate_limited'
   | 'guest_unavailable'
+  | 'guest_storage_unavailable'
   | 'invalid_body'
   // 2026-09-20: the age choice (`@shared/age-band`). Both are refused server-side before the
   // CAPTCHA token is spent; the screen refuses them locally first, so reaching either here means
@@ -107,7 +108,7 @@ export type SignupWithCaptchaResult =
  * Renaming a code server-side means updating this list in the same commit. */
 function isKnownErrorCode(
   code: string
-): code is Exclude<SignupWithCaptchaErrorCode, 'network' | 'session_malformed' | 'unknown'> {
+): code is Exclude<SignupWithCaptchaErrorCode, 'network' | 'session_malformed' | 'guest_storage_unavailable' | 'unknown'> {
   return (
     code === 'guest_rate_limited' ||
     code === 'guest_unavailable' ||
@@ -191,13 +192,13 @@ export async function startGuestSession(
   captchaToken: string,
   ageChoice: AgeBandChoice
 ): Promise<SignupWithCaptchaResult> {
+  let guestProof: string;
   try {
-    const guestProof = await createGuestProof();
-    return await requestSession({ mode: 'guest', guestProof }, captchaToken, ageChoice);
+    guestProof = await createGuestProof();
   } catch {
-    // Do not hydrate a session whose deletion proof cannot be persisted.
-    return { ok: false, code: 'guest_unavailable' };
+    return { ok: false, code: 'guest_storage_unavailable' };
   }
+  return requestSession({ mode: 'guest', guestProof }, captchaToken, ageChoice);
 }
 
 async function requestSession(
@@ -245,7 +246,11 @@ async function requestSession(
   if ('guestProof' in identity) {
     const userId = result.data.user?.id;
     if (typeof userId !== 'string' || !userId) return { ok: false, code: 'session_malformed' };
-    await storeGuestProof(userId, identity.guestProof);
+    try {
+      await storeGuestProof(userId, identity.guestProof);
+    } catch {
+      return { ok: false, code: 'guest_storage_unavailable' };
+    }
   }
   return { ok: true, session: parsed };
 }

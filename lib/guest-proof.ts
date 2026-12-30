@@ -9,7 +9,16 @@ const key = (userId: string) => 'pace.guest.' + userId;
 export async function createGuestProof(): Promise<string> {
   if (Platform.OS === 'web') throw new Error('Guest access requires device storage.');
   const bytes = await getRandomBytesAsync(32);
-  return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+  const proof = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+  // Verify the actual device-only storage policy before the server allocates an identity.
+  // Native module availability alone cannot detect missing Keychain entitlements.
+  try {
+    await storeGuestProof('preflight', proof);
+    if (await readGuestProof('preflight') !== proof) throw new Error('Secure storage check failed.');
+  } finally {
+    await clearGuestProof('preflight');
+  }
+  return proof;
 }
 
 export function storeGuestProof(userId: string, proof: string) {
