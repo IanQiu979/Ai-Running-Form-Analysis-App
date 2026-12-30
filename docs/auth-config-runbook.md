@@ -231,8 +231,23 @@ supabase functions deploy signup-with-captcha --project-ref "$REF" --use-api
 
 **Verify before releasing the app.** Check the published policy and guardian record agree.
 Use the native app with the publishable key. Reject missing guardian consent, invalid
-Turnstile tokens and excess reservations (429). Restart a guest session, submit a real clip,
-check the result and quota, and verify another guest cannot read its history or media.
+Turnstile tokens and excess reservations (429).
+
+**Manual guest smoke test.**
+
+1. Choose **Continue as guest**. On **01 / 02**, check that Continue stays disabled
+   without an age choice or for ages 13–17 without guardian agreement. Advancing with
+   a valid choice must leave the user signed out.
+2. On **02 / 02**, verify that Continue requires both the Terms and Privacy agreement
+   and the AI processing and footage authorization agreement, plus a valid Turnstile
+   check. A failed or expired check must block submission and offer **Retry verification**.
+3. Complete verification, then tap **Back** and advance again. Confirm the age and
+   agreement selections persist, a fresh challenge loads and no session starts.
+4. Complete Turnstile and tap **Continue**. Confirm the app opens, then force-quit
+   and relaunch. Verify the same guest resumes without repeating onboarding.
+
+Submit an authorized clip, check the result and quota, and verify another guest cannot
+read its history or media.
 Test deletion after the freshness window with and without the original device proof.
 Repeat password and Google sign-in. If issuance must stop, restore the previous
 `signup-with-captcha` bundle with the current policy version. Keep guest deletion available.

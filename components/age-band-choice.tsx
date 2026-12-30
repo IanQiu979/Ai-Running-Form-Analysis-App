@@ -1,12 +1,10 @@
 /**
  * The age choice (2026-09-20) — two options and, under the second, the parent/guardian
- * attestation. Drawn twice: on the sign-up form (`app/(auth)/sign-in.tsx`) and on the one-time
- * screen an OAuth-created account gets (`components/age-band-gate.tsx`), so the two ask the same
- * question with the same words, the same testIDs and the same accessibility tree.
+ * attestation. Guest onboarding uses selectable cards. The sign-up and OAuth gates use rows.
  *
  * Controlled and stateless: the host owns `value` and `guardianConsent` because the host's submit
  * gate has to read them (the sign-up button, the gate's Continue), and a choice that lived in here
- * would have to be read back through a ref. `selectionOf()` is the one pure rule both hosts share —
+ * would have to be read back through a ref. `selectionOf()` is the one pure rule all hosts share —
  * "is this a complete, sendable choice?" — so the button gate and the request body cannot disagree.
  *
  * The drawn idiom is shared with `components/upload-consent-checkbox.tsx`: the V23 sheet draws one square for both a
@@ -27,13 +25,14 @@ type Props = {
   guardianConsent: boolean;
   onToggleGuardianConsent: () => void;
   disabled?: boolean;
+  cards?: boolean;
   /** Prefix for the three testIDs (`-18-plus`, `-13-17`, `-guardian-consent`). */
   testIDPrefix: string;
 };
 
 /**
  * The complete choice a host may send, or `null` while the form is not sendable: no band picked,
- * or 13–17 picked without the attestation. One rule, shared by both hosts' submit gates.
+ * or 13–17 picked without the attestation. One rule, shared by all hosts' submit gates.
  */
 export function selectionOf(value: AgeBand | null, guardianConsent: boolean): AgeBandChoice | null {
   if (value === null) return null;
@@ -47,12 +46,20 @@ export function AgeBandChoiceGroup({
   guardianConsent,
   onToggleGuardianConsent,
   disabled = false,
+  cards = false,
   testIDPrefix,
 }: Props) {
   return (
     <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={Copy.auth.ageBand.legend}>
-      <Text style={styles.legend}>{Copy.auth.ageBand.legend}</Text>
+      {cards ? (
+        <Text style={styles.instructions}>
+          {Copy.auth.ageBand.eligibility} If you’re 13–17, a parent or guardian must agree.
+        </Text>
+      ) : (
+        <Text style={styles.legend}>{Copy.auth.ageBand.legend}</Text>
+      )}
       <RadioRow
+        card={cards}
         testID={`${testIDPrefix}-18-plus`}
         selected={value === '18_plus'}
         label={Copy.auth.ageBand.option.adult}
@@ -61,10 +68,11 @@ export function AgeBandChoiceGroup({
         onPress={() => onChange('18_plus')}
       />
       <RadioRow
+        card={cards}
         testID={`${testIDPrefix}-13-17`}
         selected={value === '13_17'}
-        label={Copy.auth.ageBand.option.minor}
-        accessibilityLabel={Copy.auth.ageBand.a11y.minor}
+        label={cards ? '13–17' : Copy.auth.ageBand.option.minor}
+        accessibilityLabel={cards ? 'I am 13 to 17' : Copy.auth.ageBand.a11y.minor}
         disabled={disabled}
         onPress={() => onChange('13_17')}
       />
@@ -80,21 +88,23 @@ export function AgeBandChoiceGroup({
           accessibilityRole="checkbox"
           accessibilityState={{ checked: guardianConsent, disabled }}
           accessibilityLabel={Copy.auth.ageBand.guardian.checkbox}
-          style={[styles.row, styles.guardianRow]}
+          style={[styles.row, !cards && styles.guardianRow]}
           hitSlop={Space.sm}>
-          <View style={[styles.box, guardianConsent ? styles.boxChecked : styles.boxUnchecked]}>
+          <View style={[styles.box, guardianConsent ? styles.boxChecked : styles.boxUnchecked,
+            cards && (guardianConsent ? styles.guestChecked : styles.idleIndicator)]}>
             {guardianConsent ? <CheckIcon /> : null}
           </View>
           {/* Legal text wraps; it must never end in an ellipsis. */}
-          <Text style={styles.guardianLabel}>{Copy.auth.ageBand.guardian.checkbox}</Text>
+          <Text style={cards ? styles.rowLabel : styles.guardianLabel}>{Copy.auth.ageBand.guardian.checkbox}</Text>
         </Pressable>
       )}
-      <Text style={styles.eligibility}>{Copy.auth.ageBand.eligibility}</Text>
+      {!cards && <Text style={styles.eligibility}>{Copy.auth.ageBand.eligibility}</Text>}
     </View>
   );
 }
 
 function RadioRow({
+  card,
   testID,
   selected,
   label,
@@ -102,6 +112,7 @@ function RadioRow({
   disabled,
   onPress,
 }: {
+  card: boolean;
   testID: string;
   selected: boolean;
   label: string;
@@ -117,12 +128,16 @@ function RadioRow({
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, disabled }}
       accessibilityLabel={accessibilityLabel}
-      style={styles.row}
-      hitSlop={Space.sm}>
-      <View style={[styles.box, selected ? styles.radioSelected : styles.boxUnchecked]}>
-        {selected ? <View style={styles.radioMark} /> : null}
+      style={[styles.row, card && styles.card, card && selected && styles.cardSelected]}
+      hitSlop={card ? undefined : Space.sm}>
+      <View style={[
+        styles.box,
+        selected ? styles.radioSelected : styles.boxUnchecked,
+        card && (selected ? styles.activeIndicator : styles.idleIndicator),
+      ]}>
+        {selected ? <View style={[styles.radioMark, card && styles.activeMark]} /> : null}
       </View>
-      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={[styles.rowLabel, card && styles.cardLabel]}>{label}</Text>
     </Pressable>
   );
 }
@@ -146,6 +161,29 @@ const styles = StyleSheet.create({
     gap: Space.md,
     minHeight: Layout.hitTarget,
   },
+  instructions: {
+    ...Type.body,
+    color: Ink.ink2,
+    marginBottom: Space.sm,
+  },
+  card: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    paddingHorizontal: Layout.cardPadding,
+    paddingVertical: Space.xl,
+    borderWidth: Layout.hairline,
+    borderColor: Ink.line,
+    backgroundColor: Ink.bgRaised,
+  },
+  cardSelected: {
+    borderColor: Ink.signal,
+    backgroundColor: Ink.bgSelected,
+  },
+  cardLabel: { ...Type.h2 },
+  guestChecked: { backgroundColor: Ink.signal, borderColor: Ink.signal },
+  activeIndicator: { borderColor: Ink.signal },
+  idleIndicator: { borderColor: Ink.ink2 },
+  activeMark: { backgroundColor: Ink.signal },
   guardianRow: {
     // Indented under the 13–17 option it belongs to: the square's width plus the row gap.
     paddingStart: Layout.consentCheckbox + Space.md,

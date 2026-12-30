@@ -28,6 +28,7 @@ type Props = {
   onToggle: () => void;
   disabled?: boolean;
   testID: string;
+  guest?: boolean;
 };
 
 /** The page's checked box sits 2 pt down so it centres on the first line of a bodySm label,
@@ -40,7 +41,26 @@ function openPrivacyPolicy() {
   Linking.openURL(PRIVACY_POLICY_URL).catch(() => undefined);
 }
 
-export function UploadConsentCheckbox({ checked, onToggle, disabled = false, testID }: Props) {
+export function UploadConsentCheckbox({ checked, onToggle, disabled = false, testID, guest = false }: Props) {
+  if (guest) {
+    return (
+      <View>
+        <Pressable testID={testID} onPress={onToggle} disabled={disabled}
+          accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} style={styles.row}>
+          <View style={[styles.box, styles.guestBox, checked && styles.guestChecked]}>
+            {checked && <CheckIcon />}
+          </View>
+          <Text style={styles.guestLabel}>
+            I consent to Anthropic’s AI processing my health-related photos and videos to analyze my running form.{' '}
+            {Copy.auth.consent.futureUploads.checkbox}
+          </Text>
+        </Pressable>
+        <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} style={styles.policy}>
+          <Text style={[Type.bodySm, styles.link]}>{Copy.auth.consent.privacy}</Text>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View style={styles.row}>
       <Pressable
@@ -72,6 +92,10 @@ export function UploadConsentCheckbox({ checked, onToggle, disabled = false, tes
 }
 
 const styles = StyleSheet.create({
+  guestBox: { borderColor: Ink.ink2, backgroundColor: Ink.bgRaised },
+  guestChecked: { borderColor: Ink.signal, backgroundColor: Ink.signal },
+  guestLabel: { ...Type.bodySm, color: Ink.ink2, flex: 1 },
+  policy: { marginLeft: Layout.consentCheckbox + Space.md, minHeight: Layout.hitTarget, justifyContent: 'center' },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',

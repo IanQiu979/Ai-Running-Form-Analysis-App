@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import * as SecureStore from 'expo-secure-store';
 
+import { Copy } from '@/constants/copy';
 import { startGuestSession } from '@/lib/signup-with-captcha';
 import { grantConsent, UPLOAD_HEALTH_CONSENT, FUTURE_UPLOADS_ATTESTATION_CONSENT } from '@/lib/consent';
 import { supabase } from '@/lib/supabase';
@@ -37,12 +38,23 @@ jest.mock('@/lib/consent', () => ({
 jest.mock('@/lib/turnstile-config', () => ({
   resolveTurnstileConfig: () => ({ siteKey: 'test', baseUrl: 'https://example.com/' }),
 }));
+const mockChallenge = jest.fn<void, [(token: string) => void, () => void]>();
 jest.mock('@/components/turnstile-widget', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pressable } = require('react-native');
   return {
-    TurnstileWidget: ({ onToken }: { onToken: (token: string) => void }) =>
-      <Pressable testID="mock-token" onPress={() => onToken('challenge-token')} />,
+    TurnstileWidget: ({ onToken, onError, onExpire }: {
+      onToken: (token: string) => void;
+      onError: () => void;
+      onExpire: () => void;
+    }) => {
+      mockChallenge(onToken, onExpire);
+      return (<>
+        <Pressable testID="mock-token" onPress={() => onToken('challenge-token')} />
+        <Pressable testID="mock-error" onPress={onError} />
+        <Pressable testID="mock-expire" onPress={onExpire} />
+      </>);
+    },
   };
 });
 
@@ -62,6 +74,13 @@ async function openChecks() {
   await press('guest-continue');
 }
 
+async function acceptAsAdult() {
+  await press('guest-age-18-plus');
+  await press('guest-next');
+  await press('guest-consent');
+  await press('guest-future-uploads-consent');
+}
+
 it('offers just guest entry and discards age, consent and challenge state when closed', async () => {
   await render(<GuestEntry />);
   expect(screen.getByText('Ready when you are.')).toBeTruthy();
@@ -69,15 +88,104 @@ it('offers just guest entry and discards age, consent and challenge state when c
   expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(screen.queryByText(/sample|demo|sign in|create account/i)).toBeNull();
   await press('guest-continue');
+  await acceptAsAdult();
+  await press('mock-token');
+  expect(screen.getByTestId('guest-submit')).toBeEnabled();
+  await press('guest-close');
+  await press('guest-close');
+  await press('guest-continue');
+  expect(screen.getByTestId('guest-next')).toBeDisabled();
   await press('guest-age-18-plus');
+  await press('guest-next');
+  expect(screen.getByTestId('guest-consent')).not.toBeChecked();
+  expect(screen.getByTestId('guest-future-uploads-consent')).not.toBeChecked();
+  await press('guest-consent');
+  await press('guest-future-uploads-consent');
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('keeps verification and submission off the age page and requires a complete age choice', async () => {
+  await openChecks();
+  expect(screen.queryByTestId('mock-token')).toBeNull();
+  expect(screen.queryByTestId('guest-submit')).toBeNull();
+  expect(screen.queryByTestId('guest-consent')).toBeNull();
+  expect(screen.getByTestId('guest-next')).toBeDisabled();
+  await press('guest-next');
+  await press('guest-age-13-17');
+  expect(screen.getByTestId('guest-next')).toBeDisabled();
+  await press('guest-next');
+  await press('guest-age-guardian-consent');
+  expect(screen.getByTestId('guest-next')).toBeEnabled();
+  await press('guest-age-18-plus');
+  await press('guest-age-13-17');
+  expect(screen.getByTestId('guest-age-guardian-consent')).not.toBeChecked();
+  expect(screen.getByTestId('guest-next')).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('preserves age and agreements on Back but requires fresh verification', async () => {
+  await openChecks();
+  await press('guest-age-13-17');
+  await press('guest-age-guardian-consent');
+  await press('guest-next');
   await press('guest-consent');
   await press('guest-future-uploads-consent');
   await press('mock-token');
   expect(screen.getByTestId('guest-submit')).toBeEnabled();
   await press('guest-close');
-  await press('guest-continue');
+  expect(screen.getByTestId('guest-age-guardian-consent')).toBeChecked();
+  expect(screen.queryByTestId('mock-token')).toBeNull();
+  await press('guest-next');
+  expect(screen.getByTestId('guest-consent')).toBeChecked();
+  expect(screen.getByTestId('guest-future-uploads-consent')).toBeChecked();
   expect(screen.getByTestId('guest-submit')).toBeDisabled();
-  expect(screen.getByTestId('guest-consent')).not.toBeChecked();
+  await press('mock-token');
+  expect(screen.getByTestId('guest-submit')).toBeEnabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('ignores late messages from verification that was dismissed with Back', async () => {
+  await openChecks();
+  await acceptAsAdult();
+  const [lateToken, lateExpiry] = mockChallenge.mock.calls[mockChallenge.mock.calls.length - 1];
+  await press('guest-close');
+  await press('guest-next');
+  await act(async () => lateToken('stale-token'));
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  await press('mock-token');
+  await act(async () => lateExpiry());
+  expect(screen.getByTestId('guest-submit')).toBeEnabled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it.each(['guest-consent', 'guest-future-uploads-consent'])('blocks submission when %s is withdrawn', async id => {
+  await openChecks();
+  await acceptAsAdult();
+  await press('mock-token');
+  await press(id);
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  await press('guest-submit');
+  expect(invoke).not.toHaveBeenCalled();
+  expect(grantConsent).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['mock-error', Copy.auth.error.captchaLoadFailed],
+  ['mock-expire', Copy.auth.error.captchaExpired],
+])('invalidates verification on %s and lets the user retry', async (event, message) => {
+  await openChecks();
+  await acceptAsAdult();
+  await press('mock-token');
+  expect(screen.getByTestId('guest-submit')).toBeEnabled();
+  await press(event);
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry verification' }));
+  expect(screen.queryByText(message)).toBeNull();
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  await press('mock-token');
+  expect(screen.getByTestId('guest-submit')).toBeEnabled();
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -102,11 +210,14 @@ it('requires both consents, CAPTCHA and guardian approval before applying the se
     return { data: result.body, error: null };
   });
   await openChecks();
-  for (const id of ['guest-age-13-17', 'guest-consent', 'guest-future-uploads-consent', 'mock-token']) {
-    await press(id);
-    expect(screen.getByTestId('guest-submit')).toBeDisabled();
-  }
+  await press('guest-age-13-17');
   await press('guest-age-guardian-consent');
+  await press('guest-next');
+  await press('guest-consent');
+  await press('guest-future-uploads-consent');
+  expect(screen.getByTestId('guest-submit')).toBeDisabled();
+  await press('mock-token');
+  expect(invoke).not.toHaveBeenCalled();
   await act(async () => {
     await press('guest-submit');
     // WebCrypto hashes the device proof asynchronously inside the real handler.
@@ -134,9 +245,7 @@ it.each([
     data: null, error: new FunctionsHttpError({ json: async () => ({ code, error: 'refused' }) }),
   });
   await openChecks();
-  await press('guest-age-18-plus');
-  await press('guest-consent');
-  await press('guest-future-uploads-consent');
+  await acceptAsAdult();
   expect(screen.getByTestId('guest-submit')).toBeDisabled();
   await press('mock-token');
   await press('guest-submit');
