@@ -575,10 +575,6 @@ describe('sign-in screen: the sign-up rows wait for a field to take focus', () =
   });
 });
 
-/**
- * The optional pillar introductions (2026-10-05): an understated link on the sign-up form opens
- * them; a returning user signing in is not shown it.
- */
 describe('sign-in screen: a fresh captcha token keeps a refusal on screen', () => {
   // The widget mounts with the sign-up rows, and a refusal is one of the things that draws them,
   // so the widget's first token routinely lands right after a refusal. It must not erase it.
@@ -605,13 +601,13 @@ describe('sign-in screen: a fresh captcha token keeps a refusal on screen', () =
 });
 
 describe('sign-in screen: the pillar introductions link', () => {
-  it('opens the pillar introductions in sign-up mode, and is absent in sign-in mode', async () => {
+  it('is absent in both sign-up and sign-in mode', async () => {
     const { router } = jest.requireMock('expo-router');
     router.push.mockClear();
     const view = await render(<SignInScreen />);
 
-    await fireEvent.press(view.getByRole('button', { name: Copy.entry.pillars.open }));
-    expect(router.push).toHaveBeenCalledWith('/pillars');
+    expect(view.queryByRole('button', { name: Copy.entry.pillars.open })).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
 
     await fireEvent.press(view.getByRole('button', { name: Copy.auth.signIn.switchLink }));
     await waitFor(() => expect(view.getByRole('button', { name: Copy.auth.signIn.submit })).toBeTruthy());

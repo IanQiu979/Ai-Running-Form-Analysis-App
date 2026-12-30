@@ -41,6 +41,7 @@
  * `_shared/purchase-tier.ts` / `purchase-tier/index.ts`.
  */
 
+import { hashGuestProof, isGuestProof } from './guest-proof.ts';
 import type { AgeBandChoice, AgeBandRefusalCode } from './age-band.ts';
 import { parseAgeBandChoice } from './age-band.ts';
 import type { AgeBandRecorder } from './age-band-recorder.ts';
@@ -74,7 +75,7 @@ export type SignUpOutcome =
   | { outcome: 'error'; message: string; code: string | null };
 
 export interface SignUpClient {
-  signUp(email: string, password: string): Promise<SignUpOutcome>;
+  signUp(email: string, password: string, guest?: boolean, guestProofHash?: string): Promise<SignUpOutcome>;
   /**
    * Rollback for the one failure that can happen AFTER the account exists: the age-band write
    * (below). Must resolve, not throw, when the user is already gone. `auth.admin.deleteUser` on
@@ -84,6 +85,7 @@ export interface SignUpClient {
 }
 
 export interface SignupRequest {
+  guestProof?: string;
   email: string;
   password: string;
   captchaToken: string;
@@ -104,11 +106,16 @@ export function parseSignupRequest(rawBody: unknown): ParseResult {
     return { ok: false, error: 'Request body must be a JSON object.', code: 'invalid_body' };
   }
   const body = rawBody as Record<string, unknown>;
+  const guest = body.mode === 'guest';
+  if (guest && Object.keys(body).some((key) =>
+    !['mode', 'guestProof', 'ageBand', 'guardianConsent', 'captchaToken'].includes(key))) {
+    return { ok: false, error: 'Unexpected guest fields.', code: 'invalid_body' };
+  }
   const email = typeof body.email === 'string' ? body.email.trim() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const captchaToken = typeof body.captchaToken === 'string' ? body.captchaToken.trim() : '';
 
-  if (email.length === 0 || password.length === 0 || captchaToken.length === 0) {
+  if ((!guest && (!email || !password || /@guest\.invalid$/i.test(email))) || !captchaToken) {
     return {
       ok: false,
       error:
@@ -126,13 +133,20 @@ export function parseSignupRequest(rawBody: unknown): ParseResult {
     return { ok: false, error: ageChoice.error, code: ageChoice.code };
   }
 
-  return { ok: true, request: { email, password, captchaToken, ageChoice: ageChoice.choice } };
+  const request: SignupRequest = { email, password, captchaToken, ageChoice: ageChoice.choice };
+  if (guest) {
+    if (!isGuestProof(body.guestProof)) {
+      return { ok: false, error: 'Missing or malformed device credential.', code: 'invalid_body' };
+    }
+    request.guestProof = body.guestProof;
+  }
+  return { ok: true, request };
 }
 
 export type SignupResult =
   | { status: 200; body: { session: SessionPayload | null; user: UserPayload } }
   | { status: 400; body: { error: string; code: string } }
-  | { status: 500; body: { error: string; code: string } };
+  | { status: 429 | 503 | 500; body: { error: string; code: string } };
 
 /**
  * The one entry point both the real edge function and its tests call. Every dependency
@@ -151,6 +165,7 @@ export async function handleSignupWithCaptcha(
   deps: {
     captchaVerifier: CaptchaVerifier;
     signUpClient: SignUpClient;
+    reserveGuest?: (remoteIp: string | null) => Promise<boolean>;
     ageBandRecorder: AgeBandRecorder;
     onAgeBandWriteFailed?: (failure: AgeBandWriteFailure) => void | Promise<void>;
   },
@@ -174,7 +189,35 @@ export async function handleSignupWithCaptcha(
     };
   }
 
-  const result = await deps.signUpClient.signUp(email, password);
+  const guest = parsed.request.guestProof;
+  const unavailable = {
+    status: 503,
+    body: { code: 'guest_unavailable', error: 'Guest access is temporarily unavailable.' },
+  } as const;
+  if (guest) {
+    if (!deps.reserveGuest) return unavailable;
+    try {
+      if (!(await deps.reserveGuest(remoteIp))) {
+        return { status: 429, body: { code: 'guest_rate_limited', error: 'Please try again later.' } };
+      }
+    } catch {
+      return unavailable;
+    }
+  }
+
+  // Discard the random password after the initial session exchange. Keep it under 72 bytes.
+  const result = guest
+    ? await deps.signUpClient.signUp(
+      `${crypto.randomUUID()}@guest.invalid`,
+      `Aa1!${crypto.randomUUID().replaceAll("-", "")}${crypto.randomUUID().replaceAll("-", "")}`,
+      true,
+      await hashGuestProof(guest),
+    )
+    : await deps.signUpClient.signUp(email, password);
+  if (guest && result.outcome !== 'created') {
+    if (result.outcome === 'created_no_session') await deps.signUpClient.deleteUser(result.user.id);
+    return unavailable;
+  }
 
   // THE AGE BAND IS PART OF ACCOUNT CREATION, NOT A FOLLOW-UP. On either "the account now exists"
   // outcome the band (and, for 13–17, the guardian-consent row) is written before anything is
@@ -212,8 +255,10 @@ export async function handleSignupWithCaptcha(
   }
 
   switch (result.outcome) {
-    case 'created':
-      return { status: 200, body: { session: result.session, user: result.user } };
+    case 'created': {
+      const user = guest ? { id: result.user.id, email: null } : result.user;
+      return { status: 200, body: { session: result.session, user } };
+    }
     case 'created_no_session':
       // Ported as-is from `app/(auth)/sign-in.tsx`'s existing fail-safe comment: this shouldn't
       // happen given `mailer_autoconfirm = true`, but if it ever does, tell the user something

@@ -29,7 +29,8 @@
 // (password or OAuth) within the last few minutes, not just that their session hasn't expired yet.
 // A stolen access token is a valid token right up until it expires and can be kept "valid" forever
 // by a silent background refresh, so "valid JWT" alone is not the bar for the single most
-// destructive, least reversible action this product has. This runs BEFORE `createDeleteAccountDeps`
+// destructive, least reversible action this product has. Guests can instead present their
+// independent, device-only credential against the auth server's commitment. This runs BEFORE `createDeleteAccountDeps`
 // / `deleteAccount` — a stale-session request never touches storage, rows, or the auth user at all.
 // See `_shared/delete-account.ts`'s "REAUTHENTICATION FRESHNESS" section for the full reasoning,
 // including why this is NOT a `{ confirm: "DELETE" }`-style body field (those protect against
@@ -42,6 +43,7 @@ import {
   isReauthFresh,
   type LogEvent,
 } from '../_shared/delete-account.ts';
+import { verifyGuestProof } from '../_shared/guest-proof.ts';
 import { createDeleteAccountDeps } from '../_shared/delete-account-client.ts';
 import { hashUserId, logEvent, newRequestId, type LogLevel } from '../_shared/log.ts';
 import { getPublishableKey } from '../_shared/supabase-keys.ts';
@@ -58,7 +60,7 @@ function jsonResponse(status: number, body: Record<string, unknown>): Response {
  * a fabricated/guessed id) on a missing, expired, or otherwise invalid token — the caller below
  * treats any throw here as `401 unauthorized`, the same fail-closed shape `analysis/index.ts` uses.
  */
-async function resolveCallerUserId(authHeader: string): Promise<string> {
+async function resolveCaller(authHeader: string) {
   const url = Deno.env.get('SUPABASE_URL');
   if (!url) {
     throw new Error('SUPABASE_URL is not set in the edge function environment');
@@ -71,13 +73,13 @@ async function resolveCallerUserId(authHeader: string): Promise<string> {
   if (error || !data.user) {
     throw new Error('Invalid or expired session');
   }
-  return data.user.id;
+  return data.user;
 }
 
 Deno.serve(async (req) => {
   // Issue #85 — minted once per invocation, before auth, so it correlates every log line below
   // even on the earliest failures (no Authorization header at all). `userIdHash` starts `null`
-  // (no user is known yet) and is filled in once `resolveCallerUserId` succeeds; the closure below
+  // (no user is known yet) and is filled in once `resolveCaller` succeeds; the closure below
   // reads whichever value is current at call time, so `deleteAccount`'s own internal `log(...)`
   // calls (all of which fire well after the hash is set) pick it up automatically.
   const requestId = newRequestId();
@@ -115,13 +117,14 @@ Deno.serve(async (req) => {
     return jsonResponse(401, { error: 'Missing Authorization header.', code: 'unauthorized' });
   }
 
-  let callerUserId: string;
+  let caller;
   try {
-    callerUserId = await resolveCallerUserId(authHeader);
+    caller = await resolveCaller(authHeader);
   } catch {
     log({ event: 'delete_account.unauthorized', reason: 'invalid_or_expired_token' });
     return jsonResponse(401, { error: 'Invalid or expired session.', code: 'unauthorized' });
   }
+  const callerUserId = caller.id;
   userIdHash = await hashUserId(callerUserId);
 
   // Issue #124: a valid JWT alone is not enough for the single most destructive action this
@@ -131,7 +134,7 @@ Deno.serve(async (req) => {
   // OAuth, via the `amr` claim) within the freshness window. Nothing is touched below this check
   // when it fails — no storage list, no row delete, no auth-user delete.
   const rawToken = authHeader.replace(/^Bearer\s+/i, '');
-  if (!isReauthFresh(rawToken)) {
+  if (!isReauthFresh(rawToken) && !(await verifyGuestProof(caller.app_metadata, req))) {
     log({ event: 'delete_account.reauth_required', userId: callerUserId });
     return jsonResponse(401, {
       error: 'Please confirm this is really you before deleting your account.',

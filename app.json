@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Pace Analysis AI",
+    "name": "PACE RUNNING",
     "slug": "pace-analysis-ai",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -44,7 +44,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Used to record a video or photo of your running form for analysis. Recording is muted — Pace Analysis AI never accesses your microphone.",
+          "cameraPermission": "Used to record a video or photo of your running form for analysis. Recording is muted — PACE RUNNING never accesses your microphone.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -53,7 +53,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Used to choose an existing photo or video of your running form to analyze.",
-          "cameraPermission": "Used to record a video or photo of your running form for analysis. Recording is muted — Pace Analysis AI never accesses your microphone.",
+          "cameraPermission": "Used to record a video or photo of your running form for analysis. Recording is muted — PACE RUNNING never accesses your microphone.",
           "microphonePermission": false
         }
       ],

@@ -2,6 +2,7 @@
 // in front of account creation. The app's client (`app/(auth)/sign-in.tsx`) calls this instead of
 // `supabase.auth.signUp()` directly in sign-up mode; sign-in is untouched.
 //
+//     { mode: "guest", guestProof, captchaToken, ageBand, guardianConsent? } or
 //     { email, password, captchaToken, ageBand: "18_plus" | "13_17", guardianConsent?: boolean }
 //       -> 200 { session: {...} | null, user: {...} }
 //       -> 400 { error, code: "invalid_body" | "age_band_required" | "guardian_consent_required"
@@ -37,7 +38,7 @@
 // index.ts` uses for `_shared/purchase-tier.ts`. This is just the HTTP/env glue.
 import { createAgeBandRpc } from '../_shared/age-band-recorder-client.ts';
 import { createAgeBandRecorder } from '../_shared/age-band-recorder.ts';
-import { createSignUpClient } from '../_shared/signup-client.ts';
+import { createSignUpClient, reserveGuest } from '../_shared/signup-client.ts';
 import { TurnstileVerifier } from '../_shared/captcha.ts';
 import { errorClassOf, hashUserId, logEvent, newRequestId } from '../_shared/log.ts';
 import { handleSignupWithCaptcha } from '../_shared/signup-with-captcha.ts';
@@ -96,6 +97,7 @@ Deno.serve(async (req) => {
       {
         captchaVerifier: new TurnstileVerifier(secretKey),
         signUpClient: createSignUpClient(),
+        reserveGuest,
         ageBandRecorder: createAgeBandRecorder(createAgeBandRpc()),
         // The one failure that leaves state behind: a created account whose band could not be
         // written. `rolledBack: false` is the line an operator acts on (delete the account by

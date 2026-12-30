@@ -34,7 +34,7 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { functions: { invoke: jest.fn() }, from: jest.fn(), storage: { from: jest.fn() } },
 }));
 
-let mockSession: { user: { id: string; email: string } } | null = {
+let mockSession: { user: { id: string; email: string; app_metadata?: { guest: boolean } } } | null = {
   user: { id: 'user-1', email: 'ian@example.com' },
 };
 jest.mock('@/lib/session-provider', () => ({
@@ -68,11 +68,13 @@ jest.mock('@/lib/private-frame-image', () => ({
   purgePrivateFrameImageCaches: () => mockPurgePrivateFrameImageCaches(),
 }));
 
+const mockDeleteGuest = jest.fn();
 const mockSubmitDelete = jest.fn();
 const mockGetReauthProvider = jest.fn();
 const mockReauthWithGoogle = jest.fn();
 const mockReauthWithPassword = jest.fn();
 jest.mock('@/lib/delete-account', () => ({
+  deleteGuestAccount: (id: string) => mockDeleteGuest(id),
   deleteAccountClient: { submit: (...args: unknown[]) => mockSubmitDelete(...args) },
   getReauthProvider: (...args: unknown[]) => mockGetReauthProvider(...args),
   reauthenticateWithGoogle: (...args: unknown[]) => mockReauthWithGoogle(...args),
@@ -832,5 +834,32 @@ describe('SettingsScreen dialogs (every Alert is now a <ConfirmDialog>)', () => 
     expect(screen.queryByText(/Nothing has changed/)).toBeNull();
     await press(screen.getByRole('button', { name: 'OK' }));
     expect(screen.getByRole('button', { name: 'Withdraw consent' })).toBeTruthy();
+  });
+});
+
+describe('guest settings', () => {
+  beforeEach(() => {
+    mockSession = { user: { id: 'user-1', email: 'internal@guest.invalid', app_metadata: { guest: true } } };
+    mockGetQuotaStatus.mockResolvedValue({ ok: true, data: FREE_QUOTA });
+  });
+
+  it('hides the generated address and warns about losing access before sign-out', async () => {
+    await renderSettled();
+    expect(screen.getByText('Guest')).toBeTruthy();
+    expect(screen.queryByText(/guest.invalid/)).toBeNull();
+    await press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText(/permanently ends access to your guest history/)).toBeTruthy();
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed device check without requesting a password from a guest', async () => {
+    mockDeleteGuest.mockResolvedValueOnce({ ok: false, error: { code: 'reauth_required' } });
+    await renderSettled();
+    await press(screen.getByRole('button', { name: 'Delete account' }));
+    await press(screen.getByRole('button', { name: 'Delete account and data' }));
+    expect(mockDeleteGuest).toHaveBeenCalledWith('user-1');
+    expect(mockSubmitDelete).not.toHaveBeenCalled();
+    expect(screen.getByText(/could not verify your guest session/)).toBeTruthy();
+    expect(mockReauthWithPassword).not.toHaveBeenCalled();
   });
 });

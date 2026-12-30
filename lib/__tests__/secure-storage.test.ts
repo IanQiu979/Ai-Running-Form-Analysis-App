@@ -33,6 +33,7 @@
  * `aes-js` runs for real here (it's pure JS, no native module) — only `expo-secure-store` and
  * `expo-crypto` are mocked, both because they wrap native modules Jest has no device for.
  */
+import { AuthClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
@@ -458,4 +459,32 @@ describe('createSecureSessionStorage — SSR/static-export safety (issue #119)',
     expect(createSecureSessionStorage('ios', false)).toBeInstanceOf(LargeSecureStore);
     expect(createSecureSessionStorage('android', false)).toBeInstanceOf(LargeSecureStore);
   });
+});
+
+it('restores the same guest through a fresh Supabase auth client and native storage adapter on restart', async () => {
+  const session = {
+    user: { id: 'guest-user', app_metadata: { guest: true } },
+    access_token: 'guest-access-token',
+    refresh_token: 'guest-refresh-token',
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    token_type: 'bearer',
+  };
+  await createSecureSessionStorage('ios').setItem(KEY, JSON.stringify(session));
+  const stored = await AsyncStorage.getItem(KEY);
+  expect(stored).toBeTruthy();
+  expect(stored).not.toContain(session.refresh_token);
+
+  const fetch = jest.fn().mockRejectedValue(new Error('unexpected network call'));
+  const restarted = new AuthClient({
+    storage: createSecureSessionStorage('ios'),
+    storageKey: KEY,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    persistSession: true,
+    fetch,
+  });
+  const { data, error } = await restarted.getSession();
+  expect(error).toBeNull();
+  expect(data.session).toEqual(session);
+  expect(fetch).not.toHaveBeenCalled();
 });

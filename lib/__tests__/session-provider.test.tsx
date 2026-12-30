@@ -51,6 +51,10 @@ jest.mock('../supabase', () => ({
 // The provider's other side-effects are not what this file is about; each is covered by its own
 // suite (`app-state.test.ts`, `auth.test.ts`, `secure-storage.test.ts`). Stubbed to inert so the
 // auth-state plumbing under test is the only thing that can move.
+const mockClearGuestProof = jest.fn(async (_id: string) => undefined);
+jest.mock('../guest-proof', () => ({
+  clearGuestProof: (id: string) => mockClearGuestProof(id),
+}));
 const mockForegroundListeners = new Set<() => void>();
 jest.mock('../app-state', () => ({
   startAppStateSync: () => () => {},
@@ -93,6 +97,7 @@ function wrapper({ children }: PropsWithChildren) {
 }
 
 beforeEach(() => {
+  mockClearGuestProof.mockClear();
   mockClearSettingsSnapshot.mockReset();
   mockPurgePrivateFrameImageCaches.mockReset().mockResolvedValue(true);
   mockForegroundListeners.clear();
@@ -400,4 +405,18 @@ describe('SessionProvider and frames that never left the device', () => {
     expect(takePendingAnalyzeFormRequest('user-a')).toBe(staged);
     expect(takeResumableAnalysis('user-a')).toBe(held);
   });
+});
+
+it('restores a guest through refresh and clears the outgoing device proof only on sign-out', async () => {
+  const guest = fakeSession('guest-1');
+  guest.user.app_metadata = { guest: true };
+  mockGetSession.mockResolvedValue({ data: { session: guest } });
+  const { result } = await renderHook(() => useSession(), { wrapper });
+  expect(result.current.session?.user.id).toBe('guest-1');
+  await act(async () => emit('TOKEN_REFRESHED', { ...guest, access_token: 'new-access' }));
+  expect(result.current.session?.access_token).toBe('new-access');
+  expect(mockClearGuestProof).not.toHaveBeenCalled();
+  await act(async () => emit('SIGNED_OUT', null));
+  expect(result.current.session).toBeNull();
+  expect(mockClearGuestProof).toHaveBeenCalledWith('guest-1');
 });

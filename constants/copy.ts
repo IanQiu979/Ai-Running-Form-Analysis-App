@@ -32,14 +32,14 @@ export const Copy = {
   // ---------------------------------------------------------------------------------------
   entry: {
     hero: {
-      cue: 'Get started',
-      brand: 'Pace Analysis AI',
+      cue: 'Scroll down',
+      brand: 'PACE RUNNING',
       title: 'See your stride',
       example: 'Illustration  /  Side view',
       play: 'Play',
       pause: 'Pause',
       full: 'Full stride',
-      hint: 'Choose a pillar to explore this example. Every runner moves differently.',
+      hint: 'Four perspectives on the same stride. Every runner moves differently.',
       a11yLabel: 'Illustrative side view of a runner, separate from your own analysis.',
       callout: {
         posture: { name: 'Posture', sub: 'Follow the white line from shoulder to hip as the runner moves over each foot.' },
@@ -162,7 +162,7 @@ export const Copy = {
     // screen an OAuth-created account gets (components/age-band-gate.tsx).
     ageBand: {
       legend: 'Your age',
-      eligibility: 'Pace Analysis AI is for ages 13 and up.',
+      eligibility: 'PACE RUNNING is for ages 13 and up.',
       option: {
         adult: '18 or older',
         minor: '13–17 — my parent or guardian agrees',

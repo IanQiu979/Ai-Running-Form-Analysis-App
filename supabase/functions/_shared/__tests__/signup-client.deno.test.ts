@@ -205,3 +205,11 @@ Deno.test('signup-client: a successful create that returns no user id is refused
   assertEquals(outcome, { outcome: 'error', message: 'Account creation returned no user id.', code: 'no_user_id' });
   assertEquals(auth.calls, ['createUser']);
 });
+
+Deno.test('signup-client: only the admin creation call marks a guest in trusted app metadata', async () => {
+  const auth = new FakeAuth({ user: USER, error: null });
+  const proofHash = 'ca'.repeat(32);
+  await createSignUpClient(auth).signUp(EMAIL, PASSWORD, true, proofHash);
+  assertEquals((auth.createUserArgs[0] as { app_metadata?: unknown }).app_metadata, { guest: true, guest_proof_hash: proofHash });
+  assertEquals(auth.signInArgs, [{ email: EMAIL, password: PASSWORD }]);
+});

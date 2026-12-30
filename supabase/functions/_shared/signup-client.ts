@@ -24,6 +24,8 @@
  * the default builds them from the platform-injected env.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.110.2';
+import { isGuestProof } from './guest-proof.ts';
+import { guestNetwork } from './guest-network.ts';
 import type { SessionPayload, SignUpClient, SignUpOutcome } from './signup-with-captcha.ts';
 import { getPublishableKey, getSecretKey, getSupabaseUrl } from './supabase-keys.ts';
 
@@ -47,7 +49,7 @@ export interface SessionLike {
 
 export interface SignUpAuthSurface {
   /** `auth.admin.createUser` on a secret-key client. */
-  createUser(params: { email: string; password: string; email_confirm: boolean }): Promise<{
+  createUser(params: { email: string; password: string; email_confirm: boolean; app_metadata?: { guest: true; guest_proof_hash: string } }): Promise<{
     data: { user: { id: string; email?: string } | null };
     error: AuthErrorLike | null;
   }>;
@@ -96,11 +98,17 @@ function toSessionPayload(session: SessionLike): SessionPayload {
 
 export function createSignUpClient(auth: SignUpAuthSurface = defaultAuthSurface()): SignUpClient {
   return {
-    async signUp(email: string, password: string): Promise<SignUpOutcome> {
+    async signUp(email: string, password: string, guest = false, guestProofHash?: string): Promise<SignUpOutcome> {
+      if (guest && !isGuestProof(guestProofHash)) throw new Error('Missing guest commitment');
       // `email_confirm: true` because `mailer_autoconfirm` governs `/signup` only; the admin API
       // creates an unconfirmed user unless told otherwise, and an unconfirmed user cannot sign in
       // with a password (`email_not_confirmed`), which would turn every sign-up into a dead end.
-      const created = await auth.createUser({ email, password, email_confirm: true });
+      const created = await auth.createUser({
+        email, password, email_confirm: true,
+        ...(guest && guestProofHash
+          ? { app_metadata: { guest: true as const, guest_proof_hash: guestProofHash } }
+          : {}),
+      });
 
       if (created.error) {
         const { error } = created;
@@ -121,9 +129,12 @@ export function createSignUpClient(auth: SignUpAuthSurface = defaultAuthSurface(
         return { outcome: 'error', message: 'Account creation returned no user id.', code: 'no_user_id' };
       }
 
-      const signedIn = await auth.signInWithPassword({ email, password });
+      const signedIn = await auth.signInWithPassword({ email, password }).catch((err) => {
+        if (!guest) throw err;
+        return { data: { session: null }, error: err };
+      });
 
-      if (signedIn.error || !signedIn.data.session) {
+      if (signedIn.error || signedIn.data.session?.user.id !== createdUserId) {
         // The account exists at this point. Surface it as the sessionless branch the handler
         // already maps to a 500 (`no_session`) rather than as a 400 the user would retry into
         // `email_in_use`; the sign-in screen recovers them with the password they just chose.
@@ -150,4 +161,23 @@ export function createSignUpClient(auth: SignUpAuthSurface = defaultAuthSurface(
       }
     },
   };
+}
+
+
+// The network bucket supplements the global limit. Forwarded addresses alone are not
+// trusted identity. Never send a raw address to Postgres or retain it in application logs.
+export async function reserveGuest(remoteIp: string | null): Promise<boolean> {
+  const secret = getSecretKey();
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(`pace-guest:${guestNetwork(remoteIp)}`));
+  const networkKey = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const admin = createClient(getSupabaseUrl(), secret, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await admin.rpc('pace_reserve_guest', { p_network_key: networkKey });
+  if (error || typeof data !== 'boolean') throw new Error('Guest reservation unavailable');
+  return data;
 }

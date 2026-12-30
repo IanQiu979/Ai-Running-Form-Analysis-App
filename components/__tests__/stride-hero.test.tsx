@@ -1,35 +1,45 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import { StrideHero } from '../stride-hero';
 import { Copy } from '@/constants/copy';
 import { PACE_PILLARS } from '@shared/pace';
 
 const mockPlay = jest.fn();
 const mockPause = jest.fn();
+const mockPlayer = { play: mockPlay, pause: mockPause, addListener: () => ({ remove: jest.fn() }) };
 jest.mock('expo-video', () => ({
   VideoView: () => null,
-  useVideoPlayer: () => ({ play: mockPlay, pause: mockPause, addListener: () => ({ remove: jest.fn() }) }),
+  useVideoPlayer: () => mockPlayer,
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 
 const copy = Copy.entry.hero;
-it('keeps each focus available on a labeled still without autoplay or measured values', async () => {
-  mockPlay.mockClear();
-  await render(<StrideHero reduceMotion />);
+beforeEach(() => { mockPlay.mockClear(); mockPause.mockClear(); });
+
+it('introduces the four pillars as static labels, without pause or focus buttons', async () => {
+  await render(<StrideHero />);
   expect(screen.getByLabelText(copy.a11yLabel)).toBeTruthy();
+  expect(screen.queryByText(Copy.entry.details.lede)).toBeNull();
   for (const id of PACE_PILLARS) {
-    await act(async () => { fireEvent.press(screen.getByTestId('focus-' + id)); });
-    expect(screen.getByText(copy.callout[id].sub)).toBeTruthy();
-    expect(screen.getByTestId('focus-' + id).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByText(copy.callout[id].name)).toBeTruthy();
   }
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText(copy.pause)).toBeNull();
+  expect(mockPlay).toHaveBeenCalled();
+});
+
+it.each(PACE_PILLARS)('shows the %s focus as a labeled still with reduced motion', async (id) => {
+  // The welcome story determines the focus from scroll position, not a button tap.
+  await render(<StrideHero reduceMotion focus={id} />);
+  expect(screen.queryByText(Copy.entry.details.lede)).toBeNull();
+  expect(screen.getByText(copy.callout[id].sub)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
   expect(screen.queryByText(/°|spm|\d+ ms/)).toBeNull();
   expect(mockPlay).not.toHaveBeenCalled();
 });
-it('lets the viewer pause and return to the full stride', async () => {
-  await render(<StrideHero />);
-  expect(mockPlay).toHaveBeenCalled();
-  await act(async () => { fireEvent.press(screen.getByText(copy.pause)); });
-  expect(mockPause).toHaveBeenCalled();
-  await act(async () => { fireEvent.press(screen.getByTestId('focus-armSwing')); });
-  await act(async () => { fireEvent.press(screen.getByText(copy.full)); });
-  expect(screen.getByText(copy.title)).toBeTruthy();
+
+it('does not start a video player for an off-screen story chapter', async () => {
+  await render(<StrideHero active={false} />);
+  expect(screen.getByLabelText(copy.a11yLabel)).toBeTruthy();
+  expect(mockPlay).not.toHaveBeenCalled();
+  expect(mockPause).not.toHaveBeenCalled();
 });

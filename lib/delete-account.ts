@@ -64,6 +64,7 @@ import { Copy } from '@/constants/copy';
 import { signInWithGoogle } from './auth';
 import { mapAuthError } from './auth-errors';
 import { invokeFunction } from './functions-client';
+import { readGuestProof } from './guest-proof';
 import { supabase } from './supabase';
 
 const EDGE_FUNCTION_NAME = 'delete-account';
@@ -196,8 +197,11 @@ const GENERIC_UNKNOWN_ERROR: DeleteAccountError = {
  * to the three codes `delete-account` actually emits via `isServerDeleteAccountErrorCode` —
  * `invokeFunction` deliberately does not know any one endpoint's code set (see its header).
  */
-async function submitToEdgeFunction(): Promise<DeleteAccountResult> {
-  const result = await invokeFunction(EDGE_FUNCTION_NAME, { method: 'POST' });
+async function submitToEdgeFunction(guestProof?: string): Promise<DeleteAccountResult> {
+  const result = await invokeFunction(EDGE_FUNCTION_NAME, {
+    method: 'POST',
+    ...(guestProof ? { body: { guestProof } } : {}),
+  });
 
   if (result.ok) {
     const success = parseSuccessBody(result.data);
@@ -220,9 +224,19 @@ async function submitToEdgeFunction(): Promise<DeleteAccountResult> {
   return { ok: false, error: GENERIC_UNKNOWN_ERROR };
 }
 
+/** The id only selects a local key. The server identifies the caller from the JWT. */
+export async function deleteGuestAccount(userId: string): Promise<DeleteAccountResult> {
+  try {
+    const proof = await readGuestProof(userId);
+    return await submitToEdgeFunction(proof ?? undefined);
+  } catch {
+    return { ok: false, error: GENERIC_UNKNOWN_ERROR };
+  }
+}
+
 /** The real client. Bound below as `deleteAccountClient` — the binding a production build ships. */
 export function createDeleteAccountClient(): DeleteAccountClient {
-  return { submit: submitToEdgeFunction };
+  return { submit: () => submitToEdgeFunction() };
 }
 
 // -------------------------------------------------------------------------------------------

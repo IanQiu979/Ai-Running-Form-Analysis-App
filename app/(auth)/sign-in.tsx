@@ -1,8 +1,7 @@
 /**
  * V23-06 · Sign-up / sign-in as a standalone route. Since 2026-10-05 the Get started form itself
- * lives in `components/auth-form.tsx` and is drawn twice: as the last section of the signed-out
- * entry scroll (`app/(auth)/welcome.tsx` — how a new user reaches it, by scrolling) and here.
- * This route is what everything that NAVIGATES to the form still lands on: update-password's
+ * lives in `components/auth-form.tsx`. The welcome scroll ends in guest entry. Existing
+ * accounts keep this route for update-password's
  * "Back to sign in" (by deep link, with `?mode=signIn`), reset-password's way back, and any
  * caller that pushes `/sign-in`. One screen, two modes, as before: sign-up is the default and
  * the footer link flips to sign-in for a returning user.

@@ -413,3 +413,99 @@ Deno.test('handleSignupWithCaptcha: an unexpected signUp error maps to signup_fa
   assertEquals(result.status, 400);
   if (result.status !== 200) assertEquals(result.body.code, 'signup_failed');
 });
+
+const GUEST = { mode: 'guest', guestProof: 'a1'.repeat(32), captchaToken: 'guest-token', ageBand: '18_plus' };
+const IP = '192.0.2.1';
+
+Deno.test('guest: refuses client identity, credentials, privilege fields and invalid age before Turnstile', async () => {
+  const captcha = new FakeCaptchaVerifier(true);
+  const signUp = new FakeSignUpClient(SUCCESS_OUTCOME);
+  for (const patch of [
+    { email: VALID_BODY.email }, { password: VALID_BODY.password }, { userId: 'another-user' },
+    { guestProof: undefined }, { guestProof: '12' }, { guestProof: 'z'.repeat(64) },
+    { app_metadata: { tier: 'pro' } }, { ageBand: 'under_13' }, { ageBand: '13_17', guardianConsent: false },
+    { captchaToken: ' ' },
+  ]) {
+    const result = await handleSignupWithCaptcha(deps(captcha, signUp), { ...GUEST, ...patch }, IP);
+    assertEquals(result.status, 400);
+  }
+  assertEquals(captcha.calls, []);
+  assertEquals(signUp.calls, []);
+});
+
+Deno.test('guest: a bad Turnstile token cannot mint an identity', async () => {
+  const signUp = new FakeSignUpClient(SUCCESS_OUTCOME);
+  const result = await handleSignupWithCaptcha({
+    ...deps(new FakeCaptchaVerifier(false), signUp), reserveGuest: async () => true,
+  }, GUEST, IP);
+  assertEquals(result.status, 400);
+  if (result.status !== 200) assertEquals(result.body.code, 'captcha_invalid');
+  assertEquals(signUp.calls, []);
+});
+
+Deno.test('guest: exhausted and unavailable issuance limits fail closed before user creation', async () => {
+  const signUp = new FakeSignUpClient(SUCCESS_OUTCOME);
+  for (const [reserveGuest, status, code] of [
+    [async () => false, 429, 'guest_rate_limited'],
+    [undefined, 503, 'guest_unavailable'],
+    [async () => { throw new Error('storage offline'); }, 503, 'guest_unavailable'],
+  ] as const) {
+    const result = await handleSignupWithCaptcha({
+      ...deps(new FakeCaptchaVerifier(true), signUp), reserveGuest,
+    }, GUEST, IP);
+    assertEquals(result.status, status);
+    if (result.status !== 200) assertEquals(result.body.code, code);
+  }
+  assertEquals(signUp.calls, []);
+});
+
+Deno.test('guest: unique server credentials stay private and the guardian decision is persisted for the new ID', async () => {
+  const recorder = new FakeAgeBandRecorder();
+  const credentials: { email: string; password: string }[] = [];
+  const reservations: (string | null)[] = [];
+  const signUpClient: SignUpClient = {
+    async signUp(email, password, guest, proofHash) {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GUEST.guestProof));
+      assertEquals(proofHash, Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join(''));
+      assertEquals(guest, true);
+      credentials.push({ email, password });
+      return { ...SUCCESS_OUTCOME, user: { email, id: 'guest-' + credentials.length } };
+    },
+    async deleteUser() { throw new Error('unexpected rollback'); },
+  };
+  const choice = { ageBand: '13_17', guardianConsent: true };
+  for (let i = 1; i <= 2; i++) {
+    const result = await handleSignupWithCaptcha({
+      ...deps(new FakeCaptchaVerifier(true), signUpClient, recorder),
+      reserveGuest: async (ip) => { reservations.push(ip); return true; },
+    }, { ...GUEST, ...choice, captchaToken: 'token-' + i }, IP);
+    if (result.status !== 200) throw new Error(result.body.code);
+    assertEquals(result.body.user, { id: 'guest-' + i, email: null });
+    assertEquals(result.body.session, SUCCESS_OUTCOME.session);
+    assertEquals(recorder.calls[i - 1], { userId: 'guest-' + i, choice });
+    const { email, password } = credentials[i - 1];
+    assertTrue(email.endsWith('@guest.invalid') && password.length >= 32, 'expected generated credentials');
+    assertTrue(!JSON.stringify(result.body).includes(GUEST.guestProof), 'the response must omit the device proof');
+    assertTrue(!JSON.stringify(result.body).includes(password), 'the response must omit the password');
+  }
+  assertEquals(reservations, [IP, IP]);
+  assertTrue(credentials[0].email !== credentials[1].email, 'guest identities must be distinct');
+  assertTrue(credentials[0].password !== credentials[1].password, 'guest passwords must be distinct');
+});
+
+Deno.test('guest: rolls back an unusable guest when session creation or the age write fails', async () => {
+  for (const [outcome, status, code] of [
+    [{ outcome: 'created_no_session', user: SUCCESS_OUTCOME.user }, 503, 'guest_unavailable'],
+    [SUCCESS_OUTCOME, 500, 'age_band_record_failed'],
+  ] as const) {
+    const signUp = new FakeSignUpClient(outcome);
+    const recorder = new FakeAgeBandRecorder({ outcome: 'unavailable', message: 'offline' });
+    const result = await handleSignupWithCaptcha({
+      ...deps(new FakeCaptchaVerifier(true), signUp, recorder), reserveGuest: async () => true,
+    }, GUEST, IP);
+    assertEquals(result.status, status);
+    if (result.status !== 200) assertEquals(result.body.code, code);
+    assertEquals(signUp.deletedUserIds, [SUCCESS_OUTCOME.user.id]);
+    assertTrue(!('session' in result.body), 'must withhold session');
+  }
+});

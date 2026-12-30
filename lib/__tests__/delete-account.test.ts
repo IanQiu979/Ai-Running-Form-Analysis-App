@@ -15,10 +15,24 @@
  */
 import { FunctionsHttpError, type Session } from '@supabase/supabase-js';
 
+import * as SecureStore from 'expo-secure-store';
+
 import { Copy } from '@/constants/copy';
 
 import { signInWithGoogle } from '../auth';
 import { supabase } from '../supabase';
+import {
+  createDeleteAccountClient,
+  createMockDeleteAccountClient,
+  deleteAccountClient,
+  deleteGuestAccount,
+  getReauthProvider,
+  reauthenticateWithGoogle,
+  reauthenticateWithPassword,
+  type DeleteAccountClient,
+} from '../delete-account';
+
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn() }));
 
 jest.mock('../supabase', () => ({
   supabase: {
@@ -38,18 +52,6 @@ const mockSignInWithPassword = supabase.auth.signInWithPassword as jest.MockedFu
   typeof supabase.auth.signInWithPassword
 >;
 const mockSignInWithGoogle = signInWithGoogle as jest.MockedFunction<typeof signInWithGoogle>;
-
-// Re-imported after the mocks are registered, matching this repo's established pattern
-// (lib/__tests__/consent.test.ts mocks `../supabase` the same way).
-import {
-  createDeleteAccountClient,
-  createMockDeleteAccountClient,
-  deleteAccountClient,
-  getReauthProvider,
-  reauthenticateWithGoogle,
-  reauthenticateWithPassword,
-  type DeleteAccountClient,
-} from '../delete-account';
 
 beforeEach(() => {
   mockInvoke.mockReset();
@@ -370,4 +372,13 @@ describe('reauthenticateWithGoogle', () => {
     expect(typeof result.error).toBe('string');
     expect(result.cancelled).toBeUndefined();
   });
+});
+
+it('uses the guest ID only to read the local proof and forwards the proof to the authenticated deletion endpoint', async () => {
+  const proof = 'ab'.repeat(32);
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValueOnce(proof);
+  mockInvoke.mockResolvedValueOnce({ data: { deleted: true }, error: null } as never);
+  expect(await deleteGuestAccount('guest-1')).toEqual({ ok: true, data: { outcome: 'deleted' } });
+  expect(SecureStore.getItemAsync).toHaveBeenCalledWith('pace.guest.guest-1');
+  expect(mockInvoke).toHaveBeenCalledWith('delete-account', { method: 'POST', body: { guestProof: proof } });
 });

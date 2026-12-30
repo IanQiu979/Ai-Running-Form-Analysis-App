@@ -16,33 +16,23 @@
 # requirement as sign-up.yaml, for the same Maestro-CLI-1.39.0 parser reason.
 appId: com.ian.paceanalysisai
 ---
-# The V23 entry flow (2026-10-05): a cold signed-out launch lands on the hero (app/(auth)/welcome),
-# which is the first section of ONE snapping scroll — hero, the story's intro, then the Get
-# started form itself (the four pillar screens moved to an optional view, app/(auth)/pillars, and
-# the old "Get started" link — `entry-sign-up` — is gone). Nothing is tapped until the form. The
-# "Scroll down" cue is not mounted, and the scroll is locked, until the hero's 3.2 s timeline has
-# held (~4 s) — hence the wait on the cue's presence before scrolling, or the swipes land on a
-# locked scroll and do nothing. The form is two snapped swipes down; `scrollUntilVisible` swipes
-# until its submit button is on screen rather than counting them.
+# The welcome story (2026-12-29) is a free scroll through the full runner and four focused
+# chapters. The guest entrance comes last; existing account authentication is a separate route.
+- extendedWaitUntil:
+    visible: "See your stride"
+    timeout: 45000
+# Existing accounts remain reachable by route, outside guest onboarding.
+- openLink: "paceanalysisai:///sign-in?mode=signIn"
+- tapOn:
+    text: "Open"
+    optional: true
 - extendedWaitUntil:
     visible:
-      id: "entry-hero-cue"
-    timeout: 45000
-- scrollUntilVisible:
-    element:
       id: "auth-email-submit"
-    direction: DOWN
     timeout: 45000
 
-# The screen opens in sign-up mode (V23-06's first artboard); the title is the same static
-# "Get started" copy regardless of mode (constants/copy.ts's Copy.auth.title has no signIn/signUp
-# split), so this assertion holds whether it fires before or after the mode toggle below.
+# The existing-account route opens directly in sign-in mode.
 - assertVisible: "Get started"
-
-# Flip to sign-in mode. The footer link reads "Sign in" in sign-up mode (Copy.auth.signIn.switchLink)
-# and the submit button's testID is `auth-email-submit` in BOTH modes — only its label changes
-# ("Create account" vs "Sign in", components/auth-form.tsx).
-- tapOn: "Sign in"
 
 # No testID on these two TextInputs today — matched by placeholder text, which doubles as their
 # accessibilityLabel (components/auth-form.tsx).

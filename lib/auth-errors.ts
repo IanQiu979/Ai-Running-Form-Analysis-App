@@ -182,6 +182,10 @@ export function mapAuthError(error: unknown): string {
  */
 export function mapSignupWithCaptchaError(code: SignupWithCaptchaErrorCode): string {
   switch (code) {
+    case 'guest_rate_limited':
+      return 'Too many guest sessions. Please try again later.';
+    case 'guest_unavailable':
+      return 'Guest access is unavailable right now. Please try again later.';
     case 'captcha_invalid':
       return Copy.auth.error.captchaInvalid;
     case 'email_in_use':

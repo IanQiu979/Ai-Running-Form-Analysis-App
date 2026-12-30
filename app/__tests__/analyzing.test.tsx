@@ -64,9 +64,10 @@ jest.mock('@/lib/analysis-resolver', () => ({
   resolveAnalysisRequest: (...args: unknown[]) => mockResolveAnalysisRequest(...args),
 }));
 
+let mockGuest = false;
 let mockUserId: string | null = 'user-a';
 jest.mock('@/lib/session-provider', () => ({
-  useSession: () => ({ session: mockUserId ? { user: { id: mockUserId } } : null }),
+  useSession: () => ({ session: mockUserId ? { user: { id: mockUserId, app_metadata: mockGuest ? { guest: true } : {} } } : null }),
 }));
 
 let mockReduceMotion = false;
@@ -180,6 +181,7 @@ let mockHardwareBack: Parameters<typeof BackHandler.addEventListener>[1] | null 
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGuest = false;
   mockUserId = 'user-a';
   mockReduceMotion = false;
   mockForegroundHandler = null;
@@ -281,11 +283,14 @@ describe('AnalyzingScreen — submitting', () => {
   });
 
   // Issue #136: a 402 opens the paywall instead of a Retry into the same exhausted quota.
-  it('routes a server quota_exceeded to the paywall and draws no stop panel', async () => {
+  it.each([false, true])('honors a server quota_exceeded on the staged video (guest=%s)', async (guest) => {
+    mockGuest = guest;
     mockSubmit.mockResolvedValueOnce(failure('quota_exceeded'));
-    await renderWith();
+    const request = await renderWith();
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/paywall'));
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(mockSubmit.mock.calls[0][0]).toBe(request);
     expect(screen.queryByTestId('analyzing-stop-headline')).toBeNull();
     expect(screen.queryByTestId('analyzing-retry')).toBeNull();
   });

@@ -102,6 +102,7 @@ export const Font = {
     regular: 'InterTight_400Regular',
     medium: 'InterTight_500Medium',
     semiBold: 'InterTight_600SemiBold',
+    bold: 'InterTight_700Bold',
   },
   /** The pages' `ui-monospace, Menlo, monospace` — the platform's own mono, nothing loaded.
    *  Dates, quota counts, prices, the recording clock: a measured value reads in mono. */

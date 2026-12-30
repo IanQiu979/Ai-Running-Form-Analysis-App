@@ -1,14 +1,11 @@
 /**
- * The Get started form (V23-06) — sign-up and sign-in on one form, drawn in two places since
- * 2026-10-05: as the last section of the signed-out entry scroll (`app/(auth)/welcome.tsx`, the
- * captain's "scroll down to reach the Get Started page") and as the standalone `/sign-in` route
- * (`app/(auth)/sign-in.tsx`), which password reset, deep links and update-password's "Back to
- * sign in" still land on. The host owns the scroll, the keyboard and any entrance motion; this
+ * The Get started form (V23-06) — sign-up and sign-in in the standalone `/sign-in` route.
+ * The guest entry, password reset, deep links and update-password's "Back to sign in" land here.
+ * The host owns the scroll, the keyboard and any entrance motion; this
  * component owns everything inside the column — state, gates and auth calls.
  *
  * The page draws: a Display title, two 56 pt fields, a white primary button, a bordered
- * secondary "Continue with Google", a one-line footer that switches mode and, in sign-up mode,
- * an understated link to the optional pillar introductions (`app/(auth)/pillars.tsx`). That is
+ * secondary "Continue with Google", and a one-line footer that switches mode. That is
  * the whole EMPTY sign-up form (captain, 2026-10-05: "too much words"). The first time either
  * field takes focus the sign-up rows appear together and stay: the AGE CHOICE
  * (`components/age-band-choice.tsx`: "18 or older" / "13–17 — my parent or guardian agrees",
@@ -602,21 +599,6 @@ export function AuthForm({ initialMode = 'signUp', announceErrors = true, style,
           </Text>
         </Pressable>
       </View>
-
-      {/* The optional pillar introductions (2026-10-05) — sign-up mode only: a returning user
-          signing in has no use for them. Understated on purpose: the form is the point. */}
-      {isSignUp && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={Copy.entry.pillars.open}
-          accessibilityState={{ disabled: isBusy }}
-          disabled={isBusy}
-          onPress={() => router.push('/pillars')}
-          style={[styles.textLink, styles.pillarsLink]}
-          testID="auth-pillars-link">
-          <Text style={styles.textLinkLabel}>{Copy.entry.pillars.open}</Text>
-        </Pressable>
-      )}
     </View>
   );
 }
@@ -743,9 +725,5 @@ const styles = StyleSheet.create({
     ...Type.small,
     color: Ink.ink,
     textDecorationLine: 'underline',
-  },
-  // Pulled toward the footer as the footer is toward the buttons: one quiet line beneath it.
-  pillarsLink: {
-    marginTop: FOOTER_PULL,
   },
 });

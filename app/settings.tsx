@@ -78,6 +78,7 @@ import {
 } from '@/lib/consent';
 import {
   deleteAccountClient,
+  deleteGuestAccount,
   getReauthProvider,
   reauthenticateWithGoogle,
   reauthenticateWithPassword,
@@ -219,6 +220,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { session } = useSession();
   const userId = session?.user.id;
+  const guest = session?.user.app_metadata?.guest === true;
   const email = session?.user.email;
 
   const [userPlan, setUserPlan] = useState<UserPlanState>(() => ({ userId, value: planStateForUser(userId) }));
@@ -469,6 +471,7 @@ export default function SettingsScreen() {
    *  post-reauth retry below, so the two paths can never drift on how a failure is folded. */
   async function submitDeleteAccount(): Promise<DeleteAccountResult> {
     try {
+      if (guest && userId) return await deleteGuestAccount(userId);
       return await deleteAccountClient.submit();
     } catch {
       // A thrown client is the same user-facing truth as the generic documented failure: the
@@ -501,7 +504,7 @@ export default function SettingsScreen() {
       return;
     }
 
-    if (result.error.code === 'reauth_required' && !isRetryAfterReauth) {
+    if (!guest && result.error.code === 'reauth_required' && !isRetryAfterReauth) {
       // Issue #124: the server refused before touching anything — no storage list, no row, no
       // auth-user delete (see supabase/functions/_shared/delete-account.ts's "REAUTHENTICATION
       // FRESHNESS" section). `isDeleting` deliberately stays true here: from the user's
@@ -647,6 +650,11 @@ export default function SettingsScreen() {
         showNotice(Copy.settings.deleteAccountState.error.title, Copy.settings.deleteAccountState.error.body);
         return;
       case 'reauth_required':
+        if (guest) {
+          showNotice(Copy.settings.deleteAccountState.error.title,
+            'This device could not verify your guest session. Stay signed in and retry on the original device.');
+          return;
+        }
         showNotice(Copy.settings.reauth.error.stillRequired.title, Copy.settings.reauth.error.stillRequired.body);
         return;
       default: {
@@ -773,7 +781,9 @@ export default function SettingsScreen() {
           <ConfirmDialog
             visible
             title={Copy.settings.signOut.confirm.title}
-            body={Copy.settings.signOut.confirm.body}
+            body={guest
+              ? 'Signing out permanently ends access to your guest history. To remove your saved data, delete your account before signing out.'
+              : Copy.settings.signOut.confirm.body}
             primary={{
               label: Copy.settings.signOut.confirm.cta.primary,
               onPress: () => {
@@ -919,8 +929,8 @@ export default function SettingsScreen() {
             {Copy.settings.section.account}
           </Text>
           <View style={styles.rows}>
-            <Row label={Copy.settings.account.email.label}>
-              <RowValue>{email ?? Copy.settings.account.email.unknown}</RowValue>
+            <Row label={guest ? 'Session' : Copy.settings.account.email.label}>
+              <RowValue>{guest ? 'Guest' : email ?? Copy.settings.account.email.unknown}</RowValue>
             </Row>
             <Rule />
             <RowAction

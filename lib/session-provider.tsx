@@ -19,6 +19,7 @@ import { mapAuthError } from './auth-errors';
 import { clearPendingAnalyzeFormRequest } from './analyze-form';
 import { purgePrivateFrameImageCaches } from './private-frame-image';
 import { discardResumableAnalysisUnlessOwnedBy } from './resumable-analysis';
+import { clearGuestProof } from './guest-proof';
 import { onSessionRestoreFailure } from './secure-storage';
 import { clearSettingsSnapshot } from './settings-cache';
 import { supabase } from './supabase';
@@ -161,6 +162,9 @@ export function SessionProvider({ children }: PropsWithChildren) {
       const incomingUserId = newSession?.user.id;
       if (outgoingUserId && (event === 'SIGNED_OUT' || (incomingUserId && incomingUserId !== outgoingUserId))) {
         clearSettingsSnapshot(outgoingUserId);
+        if (currentSessionRef.current?.user.app_metadata?.guest === true) {
+          void clearGuestProof(outgoingUserId).catch(() => undefined);
+        }
       }
       // A session ending (sign-out, account deletion) or changing hands must not leave the last
       // user's frames in an image cache (`lib/private-frame-image.ts`, rule 3).

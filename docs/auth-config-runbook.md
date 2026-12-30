@@ -94,7 +94,7 @@ false}'` re-opens the raw route immediately; the function keeps working either w
 
 ---
 
-## 2. Remove `exp://**` from the redirect allowlist (issue #69) — PREPARED, NOT APPLIED
+## 2. Remove `exp://**` from the redirect allowlist (issue #69) — deployed, live guest verification pending
 
 **Gate.** The captain confirms Google sign-in tap-through works on the **Android dev build**
 (`docs/status.md` Known Issue #7). Until then a physical device under Expo Go is the only
@@ -198,3 +198,41 @@ redeployed with `--use-api` (everything changed under `supabase/functions/` sinc
 verification above passed with the `apikey`/`Authorization` headers included, as this section's
 curls now show. App build not done yet — an EAS preview APK follows later this week; the captain's
 test path until then is the Expo Go dev server.
+
+---
+
+## 4. Native guest access (2026-12-30) — deployed, live guest verification pending
+
+**Production record.** Both migrations below were applied on 2026-12-30. The published
+policy and guardian version match. JWT verification remained enabled for delete-account
+v18, record-age-band v3 and signup-with-captcha v16. The dummy purchase secret was
+removed and the endpoint returned 404. Invalid CAPTCHA, missing guardian consent and
+malformed guest credentials were rejected. A human Turnstile pass is still required
+to verify a real guest session. No separate staging deployment was performed.
+
+**Rollout checks.** Confirm the gateway supplies a trustworthy client
+address, Turnstile uses real keys, dummy purchases are disabled, and the proposed rolling
+24-hour limits fit the rollout (3 reservations per network fingerprint, 100 globally).
+Reservations count even if subsequent provisioning fails. Leave anonymous auth disabled,
+the provider allow-list in place and JWT verification enabled. No auth PATCH is needed.
+
+**After approval**, confirm the linked target matches `$REF`. Stop if the dry run lists
+anything besides `20261230120000_guest_issuance.sql` and
+`20261230120100_auth_hook_display_name.sql`. Coordinate publication of the reviewed
+2026-12-30 privacy policy with both functions that stamp guardian consent.
+
+```sh
+supabase db push --linked --dry-run
+supabase db push --linked
+supabase functions deploy delete-account --project-ref "$REF" --use-api
+supabase functions deploy record-age-band --project-ref "$REF" --use-api
+supabase functions deploy signup-with-captcha --project-ref "$REF" --use-api
+```
+
+**Verify before releasing the app.** Check the published policy and guardian record agree.
+Use the native app with the publishable key. Reject missing guardian consent, invalid
+Turnstile tokens and excess reservations (429). Restart a guest session, submit a real clip,
+check the result and quota, and verify another guest cannot read its history or media.
+Test deletion after the freshness window with and without the original device proof.
+Repeat password and Google sign-in. If issuance must stop, restore the previous
+`signup-with-captcha` bundle with the current policy version. Keep guest deletion available.

@@ -51,6 +51,7 @@ import type { AgeBandChoice } from '@shared/age-band';
 import type { SessionPayload, UserPayload } from '@shared/signup-with-captcha';
 
 import { invokeFunction } from './functions-client';
+import { createGuestProof, storeGuestProof } from './guest-proof';
 import { supabase } from './supabase';
 
 const EDGE_FUNCTION_NAME = 'signup-with-captcha';
@@ -61,6 +62,8 @@ export interface SignupWithCaptchaSession {
 }
 
 export type SignupWithCaptchaErrorCode =
+  | 'guest_rate_limited'
+  | 'guest_unavailable'
   | 'invalid_body'
   // 2026-09-20: the age choice (`@shared/age-band`). Both are refused server-side before the
   // CAPTCHA token is spent; the screen refuses them locally first, so reaching either here means
@@ -106,6 +109,8 @@ function isKnownErrorCode(
   code: string
 ): code is Exclude<SignupWithCaptchaErrorCode, 'network' | 'session_malformed' | 'unknown'> {
   return (
+    code === 'guest_rate_limited' ||
+    code === 'guest_unavailable' ||
     code === 'invalid_body' ||
     code === 'age_band_required' ||
     code === 'guardian_consent_required' ||
@@ -178,12 +183,34 @@ export async function signUpWithCaptcha(
   captchaToken: string,
   ageChoice: AgeBandChoice
 ): Promise<SignupWithCaptchaResult> {
+  return requestSession({ email, password }, captchaToken, ageChoice);
+}
+
+/** Only the server knows the password. A separate device proof authorizes later erasure. */
+export async function startGuestSession(
+  captchaToken: string,
+  ageChoice: AgeBandChoice
+): Promise<SignupWithCaptchaResult> {
+  try {
+    const guestProof = await createGuestProof();
+    return await requestSession({ mode: 'guest', guestProof }, captchaToken, ageChoice);
+  } catch {
+    // Do not hydrate a session whose deletion proof cannot be persisted.
+    return { ok: false, code: 'guest_unavailable' };
+  }
+}
+
+async function requestSession(
+  identity: { email: string; password: string } | { mode: 'guest'; guestProof: string },
+  captchaToken: string,
+  ageChoice: AgeBandChoice
+): Promise<SignupWithCaptchaResult> {
   const result = await invokeFunction<SignupWithCaptchaResponseBody>(EDGE_FUNCTION_NAME, {
     method: 'POST',
     // `ageBand` + `guardianConsent` are the server's field names (`parseSignupRequest`); the
     // guardian flag is sent for every band so the wire shape is one shape, and the server ignores
     // it for `18_plus`.
-    body: { email, password, captchaToken, ageBand: ageChoice.ageBand, guardianConsent: ageChoice.guardianConsent },
+    body: { ...identity, captchaToken, ageBand: ageChoice.ageBand, guardianConsent: ageChoice.guardianConsent },
   });
 
   if (!result.ok) {
@@ -215,6 +242,11 @@ export async function signUpWithCaptcha(
     return { ok: false, code: 'session_malformed' };
   }
 
+  if ('guestProof' in identity) {
+    const userId = result.data.user?.id;
+    if (typeof userId !== 'string' || !userId) return { ok: false, code: 'session_malformed' };
+    await storeGuestProof(userId, identity.guestProof);
+  }
   return { ok: true, session: parsed };
 }
 
